@@ -1,8 +1,6 @@
 # Existing VPC Example - terraform.tfvars
 # Update these values with your existing VPC resources
 
-owner_email = "Your.Email@domain.com"
-
 region = "us-east-1"
 name   = "intel-lambda-vpc-example"
 

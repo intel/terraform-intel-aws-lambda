@@ -25,8 +25,3 @@ variable "security_group_ids" {
   type        = list(string)
   default     = []
 }
-
-variable "owner_email" {
-  description = "Email address of the resource owner for tagging purposes."
-  type        = string
-}
