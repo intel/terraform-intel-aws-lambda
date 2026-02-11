@@ -1,6 +1,6 @@
 locals {
-  lambda_function_name    = var.lambda_function_name != "" ? var.lambda_function_name : var.name
-  capacity_provider_name  = var.capacity_provider_name != "" ? var.capacity_provider_name : "${var.name}-capacity-provider"
+  lambda_function_name   = var.lambda_function_name != "" ? var.lambda_function_name : var.name
+  capacity_provider_name = var.capacity_provider_name != "" ? var.capacity_provider_name : "${var.name}-capacity-provider"
 }
 
 ################################################################################
@@ -84,34 +84,65 @@ resource "aws_iam_role_policy" "capacity_provider" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "EC2NetworkInterface"
         Effect = "Allow"
         Action = [
           "ec2:CreateNetworkInterface",
           "ec2:DescribeNetworkInterfaces",
           "ec2:DeleteNetworkInterface",
+        ]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "ec2:Vpc" = "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:vpc/*"
+          }
+        }
+      },
+      {
+        Sid    = "EC2Describe"
+        Effect = "Allow"
+        Action = [
           "ec2:DescribeSubnets",
           "ec2:DescribeSecurityGroups",
           "ec2:DescribeVpcs",
-          "ec2:RunInstances",
-          "ec2:TerminateInstances",
           "ec2:DescribeInstances",
           "ec2:DescribeInstanceTypes",
           "ec2:DescribeInstanceTypeOfferings",
-          "ec2:CreateFleet",
           "ec2:DescribeFleets",
-          "ec2:DeleteFleets",
-          "ec2:CreateTags",
         ]
         Resource = "*"
       },
       {
+        Sid    = "EC2InstanceManagement"
+        Effect = "Allow"
+        Action = [
+          "ec2:RunInstances",
+          "ec2:TerminateInstances",
+          "ec2:CreateFleet",
+          "ec2:DeleteFleets",
+          "ec2:CreateTags",
+        ]
+        Resource = [
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:instance/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:fleet/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:volume/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:network-interface/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:security-group/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:subnet/*",
+          "arn:aws:ec2:${data.aws_region.current.name}::image/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:key-pair/*",
+          "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:launch-template/*",
+        ]
+      },
+      {
+        Sid    = "LambdaFunctionAccess"
         Effect = "Allow"
         Action = [
           "lambda:GetFunction",
           "lambda:GetFunctionConfiguration",
           "lambda:UpdateFunctionConfiguration",
         ]
-        Resource = "arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:*"
+        Resource = "arn:aws:lambda:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:function:${local.lambda_function_name}"
       },
     ]
   })
