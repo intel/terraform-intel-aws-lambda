@@ -2,7 +2,7 @@
 
 Terraform module that deploys an **AWS Lambda function** with the new **Managed Instances** functionality using the [`aws_lambda_capacity_provider`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_capacity_provider) resource.
 
-The module enforces **x86_64 architecture** and restricts instance types to **Intel 7th-generation (7i)** EC2 families (`m7i`, `m7i-flex`, `c7i`, `c7i-flex`, `r7i`).
+The module enforces **x86_64 architecture** and restricts instance types to **Intel 7th-generation (7i)** EC2 families (`m7i`, `c7i`, `r7i`, `r7iz`).
 
 ## Features
 
