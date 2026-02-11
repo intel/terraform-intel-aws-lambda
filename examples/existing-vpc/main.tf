@@ -49,7 +49,7 @@ module "intel_lambda" {
   # allowed_instance_types = ["m7i.xlarge", "c7i.xlarge", "r7i.xlarge"]
 
   tags = {
-    Owner       = "Lucas.Melo@intel.com"
+    Owner       = var.owner_email
     Terraform   = "true"
     Environment = "dev"
   }
