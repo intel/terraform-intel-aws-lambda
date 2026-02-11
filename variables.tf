@@ -1,0 +1,133 @@
+################################################################################
+# Intel AWS Instances
+################################################################################
+
+variable "allowed_instance_types" {
+  description = "List of allowed EC2 instance types for Managed Instances. Defaults to Intel 7i instance types."
+  type        = list(string)
+  default = [
+    "m7i.xlarge",
+    "m7i.2xlarge",
+    "m7i.4xlarge",
+    "m7i.8xlarge",
+    "m7i.12xlarge",
+    "m7i.16xlarge",
+    "m7i.24xlarge",
+    "m7i.48xlarge",
+    "c7i.xlarge",
+    "c7i.2xlarge",
+    "c7i.4xlarge",
+    "c7i.8xlarge",
+    "c7i.12xlarge",
+    "c7i.16xlarge",
+    "c7i.24xlarge",
+    "c7i.48xlarge",
+    "r7i.xlarge",
+    "r7i.2xlarge",
+    "r7i.4xlarge",
+    "r7i.8xlarge",
+    "r7i.12xlarge",
+    "r7i.16xlarge",
+    "r7i.24xlarge",
+    "r7i.48xlarge",
+    "r7iz.xlarge",
+    "r7iz.2xlarge",
+    "r7iz.4xlarge",
+    "r7iz.8xlarge",
+    "r7iz.12xlarge",
+    "r7iz.16xlarge",
+    "r7iz.32xlarge",
+  ]
+}
+
+################################################################################
+# Variables
+################################################################################
+
+variable "name" {
+  description = "Name prefix for all resources created by this module."
+  type        = string
+}
+
+variable "lambda_function_name" {
+  description = "Name of the Lambda function. Defaults to var.name if not specified."
+  type        = string
+  default     = ""
+}
+
+variable "lambda_description" {
+  description = "Description of the Lambda function."
+  type        = string
+  default     = "Lambda function deployed with Managed Instances (Capacity Provider)"
+}
+
+variable "lambda_handler" {
+  description = "Lambda function handler entry point."
+  type        = string
+  default     = "index.handler"
+}
+
+variable "lambda_runtime" {
+  description = "Lambda function runtime."
+  type        = string
+  default     = "python3.14"
+}
+
+variable "lambda_timeout" {
+  description = "Lambda function timeout in seconds."
+  type        = number
+  default     = 30
+}
+
+variable "lambda_memory_size" {
+  description = "Lambda function memory size in MB."
+  type        = number
+  default     = 4096
+}
+
+variable "lambda_source_dir" {
+  description = "Path to the directory containing the Lambda function source code."
+  type        = string
+}
+
+variable "lambda_environment_variables" {
+  description = "Map of environment variables for the Lambda function."
+  type        = map(string)
+  default     = {}
+}
+
+################################################################################
+# VPC Configuration
+################################################################################
+
+variable "subnet_ids" {
+  description = "List of subnet IDs for the Lambda Capacity Provider VPC configuration."
+  type        = list(string)
+}
+
+variable "security_group_ids" {
+  description = "List of security group IDs for the Lambda Capacity Provider VPC configuration."
+  type        = list(string)
+}
+
+################################################################################
+# Capacity Provider Configuration
+################################################################################
+
+variable "capacity_provider_name" {
+  description = "Name for the Lambda Capacity Provider. Defaults to var.name if not specified."
+  type        = string
+  default     = ""
+}
+
+
+
+################################################################################
+# Tags
+################################################################################
+
+variable "tags" {
+  description = "Map of tags to apply to all resources."
+  type        = map(string)
+  default     = {}
+}

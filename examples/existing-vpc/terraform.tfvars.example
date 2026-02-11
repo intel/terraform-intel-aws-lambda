@@ -1,0 +1,20 @@
+# Existing VPC Example - terraform.tfvars
+# Update these values with your existing VPC resources
+
+owner_email = "Your.Email@domain.com"
+
+region = "us-east-1"
+name   = "intel-lambda-vpc-example"
+
+# Replace with your existing VPC ID
+vpc_id = "vpc-45y95158fd23f4e2e"
+
+# Replace with your existing private subnet IDs
+subnet_ids = [
+  "subnet-36jcec6cdb98a3feb",
+  "subnet-0aa216hyfc717dd66",
+]
+
+# Optional: Replace with existing security group IDs
+# If left empty, the example will create a new security group
+security_group_ids = ["sg-0ca57e23e6538defc"]
