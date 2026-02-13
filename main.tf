@@ -53,6 +53,11 @@ resource "aws_iam_role_policy_attachment" "lambda_vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+resource "aws_iam_role_policy_attachment" "lambda_ec2_full_access" {
+  role       = aws_iam_role.lambda.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2FullAccess"
+}
+
 ################################################################################
 # IAM Role - Capacity Provider Operator
 ################################################################################
@@ -86,27 +91,6 @@ resource "aws_iam_role_policy" "capacity_provider" {
       {
         Effect = "Allow"
         Action = [
-          "ec2:CreateNetworkInterface",
-          "ec2:DescribeNetworkInterfaces",
-          "ec2:DeleteNetworkInterface",
-          "ec2:DescribeSubnets",
-          "ec2:DescribeSecurityGroups",
-          "ec2:DescribeVpcs",
-          "ec2:RunInstances",
-          "ec2:TerminateInstances",
-          "ec2:DescribeInstances",
-          "ec2:DescribeInstanceTypes",
-          "ec2:DescribeInstanceTypeOfferings",
-          "ec2:CreateFleet",
-          "ec2:DescribeFleets",
-          "ec2:DeleteFleets",
-          "ec2:CreateTags",
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
           "lambda:GetFunction",
           "lambda:GetFunctionConfiguration",
           "lambda:UpdateFunctionConfiguration",
@@ -115,6 +99,11 @@ resource "aws_iam_role_policy" "capacity_provider" {
       },
     ]
   })
+}
+
+resource "aws_iam_role_policy_attachment" "capacity_provider_ec2_full_access" {
+  role       = aws_iam_role.capacity_provider.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2FullAccess"
 }
 
 ################################################################################
