@@ -199,3 +199,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "vpc_id" {
+  description = "VPC ID required when create_s3_buckets = true, used to create the Lambda VPC endpoint for S3 trigger validation."
+  type        = string
+  default     = ""
+}

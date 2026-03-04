@@ -277,7 +277,21 @@ resource "aws_lambda_permission" "allow_s3" {
   source_arn     = aws_s3_bucket.input[0].arn
   source_account = data.aws_caller_identity.current.account_id
 }
+################################################################################
+# VPC Endpoint — Lambda (required for S3 trigger validation)
+################################################################################
 
+resource "aws_vpc_endpoint" "lambda" {
+  count               = var.create_s3_buckets ? 1 : 0
+  vpc_id              = var.vpc_id
+  service_name        = "com.amazonaws.${data.aws_region.current.name}.lambda"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = var.subnet_ids
+  security_group_ids  = var.security_group_ids
+  private_dns_enabled = true
+
+  tags = merge(var.tags, { Name = "${var.name}-lambda-endpoint" })
+}
 ################################################################################
 # S3 — Bucket Notification Trigger
 ################################################################################
