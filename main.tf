@@ -18,10 +18,11 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 ################################################################################
-# Lambda Function Source Archive
+# Lambda Function Source Archive (ZIP mode only)
 ################################################################################
 
 data "archive_file" "lambda" {
+  count       = var.package_type == "Zip" ? 1 : 0
   type        = "zip"
   source_dir  = var.lambda_source_dir
   output_path = "${path.module}/.build/${local.lambda_function_name}.zip"
@@ -118,17 +119,30 @@ resource "aws_iam_role_policy_attachment" "capacity_provider_ec2_full_access" {
 ################################################################################
 
 resource "aws_lambda_function" "this" {
-  function_name    = local.lambda_function_name
-  description      = var.lambda_description
-  role             = aws_iam_role.lambda.arn
-  handler          = var.lambda_handler
-  runtime          = var.lambda_runtime
-  timeout          = var.lambda_timeout
-  memory_size      = var.lambda_memory_size
-  filename         = data.archive_file.lambda.output_path
-  source_code_hash = data.archive_file.lambda.output_base64sha256
-  architectures    = ["x86_64"]
-  publish          = true
+  function_name = local.lambda_function_name
+  description   = var.lambda_description
+  role          = aws_iam_role.lambda.arn
+  package_type  = var.package_type
+  timeout       = var.lambda_timeout
+  memory_size   = var.lambda_memory_size
+  architectures = ["x86_64"]
+  publish       = true
+
+  # ZIP deployment
+  handler          = var.package_type == "Zip" ? var.lambda_handler : null
+  runtime          = var.package_type == "Zip" ? var.lambda_runtime : null
+  filename         = var.package_type == "Zip" ? data.archive_file.lambda[0].output_path : null
+  source_code_hash = var.package_type == "Zip" ? data.archive_file.lambda[0].output_base64sha256 : null
+
+  # Container image deployment
+  image_uri = var.package_type == "Image" ? var.image_uri : null
+
+  dynamic "image_config" {
+    for_each = var.package_type == "Image" && var.image_command != null ? [1] : []
+    content {
+      command = var.image_command
+    }
+  }
 
   capacity_provider_config {
     lambda_managed_instances_capacity_provider_config {
