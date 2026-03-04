@@ -52,6 +52,7 @@ module "intel_lambda" {
   create_s3_buckets  = true
   input_bucket_name  = var.input_bucket_name
   output_bucket_name = var.output_bucket_name
+  vpc_id = var.vpc_id
   s3_trigger_suffix  = ".txt"
 
   lambda_timeout     = 300
