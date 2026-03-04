@@ -64,3 +64,32 @@ output "capacity_provider_role_name" {
   description = "Name of the IAM role for the Lambda Capacity Provider operator."
   value       = aws_iam_role.capacity_provider.name
 }
+
+################################################################################
+# S3 Outputs (populated when create_s3_buckets = true)
+################################################################################
+
+output "input_bucket_name" {
+  description = "Name of the S3 input bucket (empty if S3 not enabled)."
+  value       = var.create_s3_buckets ? aws_s3_bucket.input[0].id : ""
+}
+
+output "input_bucket_arn" {
+  description = "ARN of the S3 input bucket (empty if S3 not enabled)."
+  value       = var.create_s3_buckets ? aws_s3_bucket.input[0].arn : ""
+}
+
+output "output_bucket_name" {
+  description = "Name of the S3 output bucket (empty if S3 not enabled)."
+  value       = var.create_s3_buckets ? aws_s3_bucket.output[0].id : ""
+}
+
+output "output_bucket_arn" {
+  description = "ARN of the S3 output bucket (empty if S3 not enabled)."
+  value       = var.create_s3_buckets ? aws_s3_bucket.output[0].arn : ""
+}
+
+output "lambda_alias_arn" {
+  description = "ARN of the Lambda alias used for S3 invocation (empty if S3 not enabled)."
+  value       = var.create_s3_buckets ? aws_lambda_alias.live[0].arn : ""
+}

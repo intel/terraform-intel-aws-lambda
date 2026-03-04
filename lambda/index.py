@@ -1,18 +1,180 @@
+"""
+File processing Lambda function for Intel 7i (Xeon 5 / Sapphire Rapids) showcase.
+
+Triggered by S3 ObjectCreated events on the input bucket.  Downloads each new
+.txt file, processes it (word count, line count, character frequency analysis,
+uppercase conversion), and uploads the result to the output bucket.
+
+Intel 7i advantage
+------------------
+Lambda Managed Instances backed by Intel 7i (Sapphire Rapids / Xeon 5) benefit
+from AVX-512 and AMX instructions, delivering higher throughput and lower
+per-invocation cost for compute-heavy workloads.
+"""
+
 import json
 import logging
+import os
+import tempfile
+import time
+import urllib.parse
+from collections import Counter
+
+import boto3
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
+s3 = boto3.client("s3")
 
+INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "")
+OUTPUT_BUCKET = os.environ.get("OUTPUT_BUCKET", "")
+
+
+# ---------------------------------------------------------------------------
+# Lambda entry point
+# ---------------------------------------------------------------------------
 def handler(event, context):
-    """Simple Lambda handler deployed with Managed Instances (Capacity Provider)."""
+    """Lambda handler triggered by S3 ``ObjectCreated`` events.
+
+    For each uploaded .txt file the function:
+      1. Downloads the file from the input bucket.
+      2. Analyses the text (word count, line count, character frequency).
+      3. Converts the content to uppercase.
+      4. Writes a processed output file (uppercase text + appended stats)
+         to the output bucket.
+    """
     logger.info("Received event: %s", json.dumps(event))
+
+    results = []
+    for record in event.get("Records", []):
+        bucket = record["s3"]["bucket"]["name"]
+        key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
+        size = record["s3"]["object"].get("size", 0)
+
+        logger.info("Processing s3://%s/%s (%d bytes)", bucket, key, size)
+        result = _process_s3_object(bucket, key)
+        results.append(result)
 
     return {
         "statusCode": 200,
-        "body": json.dumps({
-            "message": "Hello from Lambda with Managed Instances!",
-            "event": event,
-        }),
+        "body": json.dumps({"message": "Processing complete", "results": results}),
     }
+
+
+# ---------------------------------------------------------------------------
+# Per-object processing
+# ---------------------------------------------------------------------------
+def _process_s3_object(bucket: str, key: str) -> dict:
+    """Download, process, and re-upload a single S3 object."""
+    ext = os.path.splitext(key)[1].lower()
+    basename = os.path.basename(key)
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
+        local_input = os.path.join(tmpdir, f"input_{basename}")
+
+        # 1. Download -------------------------------------------------------
+        t0 = time.time()
+        s3.download_file(bucket, key, local_input)
+        dl_time = time.time() - t0
+        logger.info("Downloaded in %.2fs: %s", dl_time, local_input)
+
+        # Non-.txt files are copied as-is
+        if ext != ".txt":
+            logger.info("Not a .txt file ('%s'), copying as-is", ext)
+            s3.upload_file(local_input, OUTPUT_BUCKET, key)
+            return {"key": key, "file_type": "passthrough", "status": "copied"}
+
+        # 2. Read & analyse -------------------------------------------------
+        with open(local_input, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
+
+        stats = _analyse_text(content)
+        logger.info("Text stats: %s", json.dumps(stats))
+
+        # 3. Transform — uppercase + append stats --------------------------
+        t0 = time.time()
+        processed = _transform_text(content, stats)
+        proc_time = time.time() - t0
+        logger.info("Processed in %.4fs: %s", proc_time, basename)
+
+        # 4. Write processed output locally ---------------------------------
+        out_name = f"processed_{basename}"
+        parts = key.rsplit("/", 1)
+        out_key = f"{parts[0]}/{out_name}" if len(parts) > 1 else out_name
+        local_output = os.path.join(tmpdir, out_name)
+
+        with open(local_output, "w", encoding="utf-8") as f:
+            f.write(processed)
+
+        # 5. Upload ---------------------------------------------------------
+        t0 = time.time()
+        s3.upload_file(
+            local_output,
+            OUTPUT_BUCKET,
+            out_key,
+            ExtraArgs={"ContentType": "text/plain"},
+        )
+        ul_time = time.time() - t0
+        logger.info("Uploaded in %.2fs to s3://%s/%s", ul_time, OUTPUT_BUCKET, out_key)
+
+        input_size = os.path.getsize(local_input)
+        output_size = os.path.getsize(local_output)
+
+        return {
+            "key": key,
+            "output_key": out_key,
+            "file_type": "txt",
+            "status": "processed",
+            "input_size_bytes": input_size,
+            "output_size_bytes": output_size,
+            "stats": stats,
+            "download_time_s": round(dl_time, 3),
+            "processing_time_s": round(proc_time, 3),
+            "upload_time_s": round(ul_time, 3),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Text analysis
+# ---------------------------------------------------------------------------
+def _analyse_text(content: str) -> dict:
+    """Return basic statistics about the text content."""
+    lines = content.splitlines()
+    words = content.split()
+    char_freq = Counter(content.lower())
+    # Top-10 most common characters (excluding whitespace)
+    top_chars = [
+        {"char": ch, "count": cnt}
+        for ch, cnt in char_freq.most_common()
+        if not ch.isspace()
+    ][:10]
+
+    return {
+        "line_count": len(lines),
+        "word_count": len(words),
+        "char_count": len(content),
+        "unique_words": len(set(w.lower() for w in words)),
+        "top_characters": top_chars,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Text transformation
+# ---------------------------------------------------------------------------
+def _transform_text(content: str, stats: dict) -> str:
+    """Convert text to uppercase and append a stats summary footer."""
+    separator = "\n" + "=" * 60 + "\n"
+    footer_lines = [
+        "PROCESSING REPORT",
+        f"  Lines        : {stats['line_count']}",
+        f"  Words        : {stats['word_count']}",
+        f"  Characters   : {stats['char_count']}",
+        f"  Unique words : {stats['unique_words']}",
+        "  Top characters:",
+    ]
+    for entry in stats.get("top_characters", []):
+        footer_lines.append(f"    '{entry['char']}' : {entry['count']}")
+    footer_lines.append("=" * 60)
+
+    return content.upper() + separator + "\n".join(footer_lines) + "\n"

@@ -30,3 +30,17 @@ variable "owner_email" {
   description = "Email address of the resource owner for tagging purposes."
   type        = string
 }
+
+# ── S3 File-Processing Pipeline ───────────────────────────────────────────────
+
+variable "input_bucket_name" {
+  description = "Name of the S3 bucket for uploading input files."
+  type        = string
+  default     = "intel-lambda-input"
+}
+
+variable "output_bucket_name" {
+  description = "Name of the S3 bucket where processed files are written."
+  type        = string
+  default     = "intel-lambda-output"
+}
