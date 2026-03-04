@@ -86,8 +86,36 @@ variable "lambda_memory_size" {
 }
 
 variable "lambda_source_dir" {
-  description = "Path to the directory containing the Lambda function source code."
+  description = "Path to the directory containing the Lambda function source code. Required when package_type = 'Zip'."
   type        = string
+  default     = ""
+}
+
+################################################################################
+# Container Image Configuration
+################################################################################
+
+variable "package_type" {
+  description = "Lambda deployment package type: 'Zip' or 'Image'."
+  type        = string
+  default     = "Zip"
+
+  validation {
+    condition     = contains(["Zip", "Image"], var.package_type)
+    error_message = "package_type must be 'Zip' or 'Image'."
+  }
+}
+
+variable "image_uri" {
+  description = "ECR image URI for the Lambda function. Required when package_type = 'Image'."
+  type        = string
+  default     = ""
+}
+
+variable "image_command" {
+  description = "Override the container image CMD (entrypoint handler). Example: ['app.handler.handler']"
+  type        = list(string)
+  default     = null
 }
 
 variable "lambda_environment_variables" {
