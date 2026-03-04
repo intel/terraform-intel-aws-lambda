@@ -22,3 +22,20 @@ output "lambda_role_arn" {
   description = "ARN of the Lambda execution role."
   value       = module.intel_lambda.lambda_role_arn
 }
+
+# ── S3 Pipeline Outputs ──────────────────────────────────────────────────────
+
+output "input_bucket_name" {
+  description = "Name of the S3 input bucket."
+  value       = module.intel_lambda.input_bucket_name
+}
+
+output "output_bucket_name" {
+  description = "Name of the S3 output bucket."
+  value       = module.intel_lambda.output_bucket_name
+}
+
+output "lambda_alias_arn" {
+  description = "ARN of the Lambda alias used by S3 notification."
+  value       = module.intel_lambda.lambda_alias_arn
+}

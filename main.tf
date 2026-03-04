@@ -1,6 +1,13 @@
 locals {
-  lambda_function_name    = var.lambda_function_name != "" ? var.lambda_function_name : var.name
-  capacity_provider_name  = var.capacity_provider_name != "" ? var.capacity_provider_name : "${var.name}-capacity-provider"
+  lambda_function_name   = var.lambda_function_name != "" ? var.lambda_function_name : var.name
+  capacity_provider_name = var.capacity_provider_name != "" ? var.capacity_provider_name : "${var.name}-capacity-provider"
+
+  # Merge S3 bucket names into Lambda environment variables when S3 is enabled
+  s3_env_vars = var.create_s3_buckets ? {
+    INPUT_BUCKET  = aws_s3_bucket.input[0].id
+    OUTPUT_BUCKET = aws_s3_bucket.output[0].id
+  } : {}
+  lambda_env_vars = merge(local.s3_env_vars, var.lambda_environment_variables)
 }
 
 ################################################################################
@@ -130,9 +137,9 @@ resource "aws_lambda_function" "this" {
   }
 
   dynamic "environment" {
-    for_each = length(var.lambda_environment_variables) > 0 ? [1] : []
+    for_each = length(local.lambda_env_vars) > 0 ? [1] : []
     content {
-      variables = var.lambda_environment_variables
+      variables = local.lambda_env_vars
     }
   }
 
@@ -161,4 +168,167 @@ resource "aws_lambda_capacity_provider" "this" {
   }
 
   tags = var.tags
+}
+
+################################################################################
+# S3 — Input Bucket (optional, when create_s3_buckets = true)
+################################################################################
+
+resource "aws_s3_bucket" "input" {
+  count         = var.create_s3_buckets ? 1 : 0
+  bucket        = var.input_bucket_name != "" ? var.input_bucket_name : "${var.name}-input"
+  force_destroy = var.s3_force_destroy
+  tags          = merge(var.tags, { Role = "media-input" })
+}
+
+resource "aws_s3_bucket_versioning" "input" {
+  count  = var.create_s3_buckets ? 1 : 0
+  bucket = aws_s3_bucket.input[0].id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "input" {
+  count  = var.create_s3_buckets ? 1 : 0
+  bucket = aws_s3_bucket.input[0].id
+  rule {
+    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "input" {
+  count                   = var.create_s3_buckets ? 1 : 0
+  bucket                  = aws_s3_bucket.input[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+################################################################################
+# S3 — Output Bucket (optional)
+################################################################################
+
+resource "aws_s3_bucket" "output" {
+  count         = var.create_s3_buckets ? 1 : 0
+  bucket        = var.output_bucket_name != "" ? var.output_bucket_name : "${var.name}-output"
+  force_destroy = var.s3_force_destroy
+  tags          = merge(var.tags, { Role = "media-output" })
+}
+
+resource "aws_s3_bucket_versioning" "output" {
+  count  = var.create_s3_buckets ? 1 : 0
+  bucket = aws_s3_bucket.output[0].id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "output" {
+  count  = var.create_s3_buckets ? 1 : 0
+  bucket = aws_s3_bucket.output[0].id
+  rule {
+    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "output" {
+  count                   = var.create_s3_buckets ? 1 : 0
+  bucket                  = aws_s3_bucket.output[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+################################################################################
+# Lambda Alias (required for Capacity Provider — S3 cannot invoke unqualified)
+################################################################################
+
+resource "aws_lambda_alias" "live" {
+  count            = var.create_s3_buckets ? 1 : 0
+  name             = "live"
+  function_name    = aws_lambda_function.this.function_name
+  function_version = aws_lambda_function.this.version
+}
+
+################################################################################
+# Lambda Permission — allow S3 to invoke the function via the alias
+################################################################################
+
+resource "aws_lambda_permission" "allow_s3" {
+  count          = var.create_s3_buckets ? 1 : 0
+  statement_id   = "AllowS3Invoke"
+  action         = "lambda:InvokeFunction"
+  function_name  = aws_lambda_function.this.function_name
+  qualifier      = aws_lambda_alias.live[0].name
+  principal      = "s3.amazonaws.com"
+  source_arn     = aws_s3_bucket.input[0].arn
+  source_account = data.aws_caller_identity.current.account_id
+}
+
+################################################################################
+# S3 — Bucket Notification Trigger
+################################################################################
+
+resource "time_sleep" "wait_for_lambda_permission" {
+  count           = var.create_s3_buckets ? 1 : 0
+  depends_on      = [aws_lambda_permission.allow_s3[0]]
+  create_duration = "60s"
+}
+
+resource "aws_s3_bucket_notification" "input_trigger" {
+  count  = var.create_s3_buckets ? 1 : 0
+  bucket = aws_s3_bucket.input[0].id
+
+  lambda_function {
+    lambda_function_arn = aws_lambda_alias.live[0].arn
+    events              = ["s3:ObjectCreated:*"]
+    filter_prefix       = var.s3_trigger_prefix
+    filter_suffix       = var.s3_trigger_suffix
+  }
+
+  depends_on = [
+    aws_lambda_permission.allow_s3[0],
+    time_sleep.wait_for_lambda_permission[0],
+  ]
+}
+
+################################################################################
+# IAM — S3 read/write policy for Lambda execution role (optional)
+################################################################################
+
+resource "aws_iam_role_policy" "lambda_s3" {
+  count = var.create_s3_buckets ? 1 : 0
+  name  = "${var.name}-s3-media-policy"
+  role  = aws_iam_role.lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ReadInputBucket"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:ListBucket",
+        ]
+        Resource = [
+          aws_s3_bucket.input[0].arn,
+          "${aws_s3_bucket.input[0].arn}/*",
+        ]
+      },
+      {
+        Sid    = "WriteOutputBucket"
+        Effect = "Allow"
+        Action = [
+          "s3:PutObject",
+          "s3:PutObjectAcl",
+          "s3:ListBucket",
+        ]
+        Resource = [
+          aws_s3_bucket.output[0].arn,
+          "${aws_s3_bucket.output[0].arn}/*",
+        ]
+      },
+    ]
+  })
 }

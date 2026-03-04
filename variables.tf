@@ -123,6 +123,46 @@ variable "capacity_provider_name" {
 
 
 ################################################################################
+# S3 Configuration (optional media pipeline)
+################################################################################
+
+variable "create_s3_buckets" {
+  description = "Whether to create S3 input/output buckets and wire up the Lambda trigger."
+  type        = bool
+  default     = false
+}
+
+variable "input_bucket_name" {
+  description = "Name for the S3 input bucket. Defaults to '<name>-input'."
+  type        = string
+  default     = ""
+}
+
+variable "output_bucket_name" {
+  description = "Name for the S3 output bucket. Defaults to '<name>-output'."
+  type        = string
+  default     = ""
+}
+
+variable "s3_force_destroy" {
+  description = "Allow Terraform to destroy S3 buckets even when they contain objects."
+  type        = bool
+  default     = false
+}
+
+variable "s3_trigger_prefix" {
+  description = "S3 key prefix filter for the Lambda trigger (e.g. 'uploads/'). Empty = all prefixes."
+  type        = string
+  default     = ""
+}
+
+variable "s3_trigger_suffix" {
+  description = "S3 key suffix filter for the Lambda trigger (e.g. '.txt'). Empty = all file types."
+  type        = string
+  default     = ""
+}
+
+################################################################################
 # Tags
 ################################################################################
 
