@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DNN Benchmark Report — Intel Xeon 7i vs Standard Lambda</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --intel-blue: #0068B5;
+    --intel-light: #00AEEF;
+    --standard-gray: #6C757D;
+    --standard-light: #ADB5BD;
+    --bg: #F8F9FA;
+    --card-bg: #FFFFFF;
+    --text: #212529;
+    --text-muted: #6C757D;
+    --green: #28A745;
+    --border: #DEE2E6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  header { background: linear-gradient(135deg, var(--intel-blue), #004A8F); color: white; padding: 32px 0; margin-bottom: 24px; border-radius: 8px; }
+  header .container { padding: 0 32px; }
+  header h1 { font-size: 1.8rem; margin-bottom: 8px; }
+  header p { opacity: 0.85; font-size: 0.95rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+  .card h3 { font-size: 0.85rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; letter-spacing: 0.5px; }
+  .card .value { font-size: 2rem; font-weight: 700; }
+  .card .sub { font-size: 0.85rem; color: var(--text-muted); margin-top: 4px; }
+  .speedup { color: var(--green); font-weight: 600; }
+  .chart-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 24px; margin-bottom: 24px; }
+  .chart-card h2 { font-size: 1.15rem; margin-bottom: 4px; }
+  .chart-card .direction { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 16px; font-style: italic; }
+  .chart-wrap { position: relative; width: 100%; max-height: 400px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+  th { background: var(--bg); font-weight: 600; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  tr:hover td { background: #F1F3F5; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+  .badge-managed { background: #E7F3FF; color: var(--intel-blue); }
+  .badge-standard { background: #F0F0F0; color: var(--standard-gray); }
+  .insight { background: #E8F5E9; border-left: 4px solid var(--green); padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 24px; }
+  .insight h3 { color: var(--green); margin-bottom: 8px; }
+  .insight ul { margin-left: 20px; }
+  .insight li { margin-bottom: 4px; }
+  footer { text-align: center; color: var(--text-muted); font-size: 0.8rem; padding: 24px 0; border-top: 1px solid var(--border); margin-top: 32px; }
+  .pred-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .pred-bar .bar { height: 18px; background: var(--intel-light); border-radius: 3px; min-width: 4px; }
+  .pred-bar .label { font-size: 0.85rem; min-width: 160px; }
+  .pred-bar .count { font-size: 0.8rem; color: var(--text-muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1>DNN Image Classification Benchmark</h1>
+    <p>Intel Xeon 7i Managed Instance Lambda vs Standard Serverless Lambda &mdash; 2026-03-06 21:24:13 UTC</p>
+  </div>
+</header>
+
+<div class="container">
+
+<!-- Key Metrics Cards -->
+<div class="grid">
+  <div class="card">
+    <h3>Images Processed</h3>
+    <div class="value">1050</div>
+    <div class="sub">525 managed &middot; 525 standard &middot; 105 per batch &middot; 5 iterations</div>
+  </div>
+  <div class="card">
+    <h3>Inference Speedup</h3>
+    <div class="value speedup">1.44x</div>
+    <div class="sub">Avg per-iteration inference: <span class="badge badge-managed">13.02 ms</span> vs <span class="badge badge-standard">18.76 ms</span></div>
+  </div>
+  <div class="card">
+    <h3>End-to-End Speedup</h3>
+    <div class="value speedup">1.39x</div>
+    <div class="sub">Avg total per image: <span class="badge badge-managed">197.08 ms</span> vs <span class="badge badge-standard">273.09 ms</span></div>
+  </div>
+  <div class="card">
+    <h3>Wall-Clock Total</h3>
+    <div class="value">412.0s <span style="font-size:0.9rem;color:var(--text-muted)">vs</span> 7.7s</div>
+    <div class="sub"><span class="badge badge-managed">Managed</span> vs <span class="badge badge-standard">Standard</span> &mdash; <span class="speedup">0.02x</span></div>
+  </div>
+</div>
+
+<!-- Key Insights -->
+<div class="insight">
+  <h3>Key Insights</h3>
+  <ul>
+    <li>Intel Xeon 7i managed instances achieved <strong>1.44x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
+    <li>End-to-end per-image processing was <strong>1.39x faster</strong> on managed instances.</li>
+    <li>Across all 525 managed invocations, total Lambda compute time was <strong>103.5s</strong> vs <strong>143.4s</strong> for standard.</li>
+    <li>Each invocation ran <strong>10 inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
+    <li>Wall-clock processing of all 105 images per iteration averaged <strong>82.4s</strong> (managed) vs <strong>1.5s</strong> (standard).</li>
+  </ul>
+</div>
+
+<!-- Chart 1: Per-Image Average Comparison (grouped bar) -->
+<div class="chart-card">
+  <h2>Per-Image Average Timing Comparison</h2>
+  <div class="direction">&#9660; Lower is better for all metrics</div>
+  <div class="chart-wrap"><canvas id="chartAvg"></canvas></div>
+</div>
+
+<!-- Chart 2: Speedup Factor -->
+<div class="chart-card">
+  <h2>Speedup Factor (Standard / Managed)</h2>
+  <div class="direction">&#9650; Higher is better &mdash; values above 1.0x indicate managed instance advantage</div>
+  <div class="chart-wrap"><canvas id="chartSpeedup"></canvas></div>
+</div>
+
+<!-- Chart 3: Timing Breakdown Stacked Bar -->
+<div class="chart-card">
+  <h2>Average Processing Time Breakdown</h2>
+  <div class="direction">&#9660; Lower is better &mdash; shows where time is spent per image</div>
+  <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
+</div>
+
+<!-- Chart 4: Wall-Clock Per Iteration -->
+
+<div class="chart-card">
+  <h2>Wall-Clock Time Per Iteration (105 images each)</h2>
+  <div class="direction">&#9660; Lower is better &mdash; real-world time from upload to last result collected</div>
+  <div class="chart-wrap"><canvas id="chartWall"></canvas></div>
+</div>
+
+
+<!-- Chart 5: Per-Image Total Time Distribution -->
+<div class="chart-card">
+  <h2>Per-Image Total Processing Time Distribution</h2>
+  <div class="direction">&#9660; Lower is better &mdash; each point is one Lambda invocation's total time</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+    <div><canvas id="chartDistManaged"></canvas></div>
+    <div><canvas id="chartDistStandard"></canvas></div>
+  </div>
+</div>
+
+<!-- Detailed Results Table -->
+<div class="chart-card">
+  <h2>Detailed Per-Image Average Metrics</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Metric</th>
+        <th>Managed (ms)</th>
+        <th>Standard (ms)</th>
+        <th>Speedup</th>
+        <th>Direction</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Inference (avg/iter)</td>
+        <td>13.02</td>
+        <td>18.76</td>
+        <td class="speedup">1.44x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Inference (total)</td>
+        <td>130.18</td>
+        <td>187.62</td>
+        <td class="speedup">1.44x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Preprocessing</td>
+        <td>3.62</td>
+        <td>6.56</td>
+        <td class="speedup">1.81x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Model Load</td>
+        <td>0.0</td>
+        <td>11.32</td>
+        <td class="speedup">0x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Download</td>
+        <td>63.28</td>
+        <td>67.58</td>
+        <td class="speedup">1.07x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Upload</td>
+        <td>0.0</td>
+        <td>0.0</td>
+        <td class="speedup">0x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Total</td>
+        <td>197.08</td>
+        <td>273.09</td>
+        <td class="speedup">1.39x</td>
+        <td>&#9660; Lower is better</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Aggregate Totals Table -->
+<div class="chart-card">
+  <h2>Aggregate Processing Totals</h2>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
+    <tbody>
+      <tr><td>Sum of Lambda processing</td><td>103466.3 ms</td><td>143373.4 ms</td><td class="speedup">1.39x</td></tr>
+      <tr><td>Sum of inference time</td><td>68344.3 ms</td><td>98501.9 ms</td><td class="speedup">1.44x</td></tr>
+      <tr><td>Images processed</td><td>525</td><td>525</td><td>&mdash;</td></tr>
+      <tr><td>Wall-clock total</td><td>412.0 s</td><td>7.7 s</td><td class="speedup">0.02x</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Top Predictions -->
+
+<div class="chart-card">
+  <h2>Top Predicted Classes (Managed Lambda)</h2>
+  <div style="margin-top:12px;">
+    <div class="pred-bar"><span class="label">notebook</span><div class="bar" style="width:100%"></div><span class="count">30 images</span></div><div class="pred-bar"><span class="label">seashore</span><div class="bar" style="width:100%"></div><span class="count">30 images</span></div><div class="pred-bar"><span class="label">valley</span><div class="bar" style="width:83%"></div><span class="count">25 images</span></div><div class="pred-bar"><span class="label">lakeside</span><div class="bar" style="width:83%"></div><span class="count">25 images</span></div><div class="pred-bar"><span class="label">promontory</span><div class="bar" style="width:50%"></div><span class="count">15 images</span></div><div class="pred-bar"><span class="label">volcano</span><div class="bar" style="width:50%"></div><span class="count">15 images</span></div><div class="pred-bar"><span class="label">laptop</span><div class="bar" style="width:33%"></div><span class="count">10 images</span></div><div class="pred-bar"><span class="label">breakwater</span><div class="bar" style="width:33%"></div><span class="count">10 images</span></div><div class="pred-bar"><span class="label">alp</span><div class="bar" style="width:33%"></div><span class="count">10 images</span></div><div class="pred-bar"><span class="label">park bench</span><div class="bar" style="width:33%"></div><span class="count">10 images</span></div>
+  </div>
+</div>
+
+
+</div><!-- /.container -->
+
+<footer>
+  <p>Generated by benchmark.py &mdash; Intel Xeon 7i Lambda Managed Instance Benchmark &mdash; 2026-03-06 21:24:13 UTC</p>
+</footer>
+
+<script>
+const MANAGED_COLOR = '#0068B5';
+const MANAGED_BG = 'rgba(0, 104, 181, 0.7)';
+const STANDARD_COLOR = '#6C757D';
+const STANDARD_BG = 'rgba(108, 117, 125, 0.7)';
+
+// Chart 1: Grouped bar — per-image averages
+new Chart(document.getElementById('chartAvg'), {
+  type: 'bar',
+  data: {
+    labels: ["Inference (avg/iter)", "Inference (total)", "Preprocessing", "Model Load", "Download", "Upload", "Total"],
+    datasets: [
+      { label: 'Managed (Intel Xeon 7i)', data: [13.02, 130.18, 3.62, 0.0, 63.28, 0.0, 197.08], backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 },
+      { label: 'Standard (Serverless)', data: [18.76, 187.62, 6.56, 11.32, 67.58, 0.0, 273.09], backgroundColor: STANDARD_BG, borderColor: STANDARD_COLOR, borderWidth: 1 },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: { y: { beginAtZero: true, title: { display: true, text: 'Milliseconds (lower is better)' } } }
+  }
+});
+
+// Chart 2: Speedup horizontal bar
+new Chart(document.getElementById('chartSpeedup'), {
+  type: 'bar',
+  data: {
+    labels: ["Inference (avg/iter)", "Inference (total)", "Preprocessing", "Model Load", "Download", "Upload", "Total"],
+    datasets: [{
+      label: 'Speedup (x)',
+      data: [1.44, 1.44, 1.81, 0, 1.07, 0, 1.39],
+      backgroundColor: speedups.map(v => v >= 1 ? 'rgba(40, 167, 69, 0.7)' : 'rgba(220, 53, 69, 0.7)'),
+      borderColor: speedups.map(v => v >= 1 ? '#28A745' : '#DC3545'),
+      borderWidth: 1
+    }]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive: true,
+    plugins: {
+      legend: { display: false },
+      annotation: { annotations: { line1: { type: 'line', xMin: 1, xMax: 1, borderColor: '#999', borderWidth: 1, borderDash: [4,4] } } }
+    },
+    scales: { x: { beginAtZero: true, title: { display: true, text: 'Speedup factor (higher is better)' } } }
+  }
+});
+
+// Chart 3: Stacked breakdown
+new Chart(document.getElementById('chartBreakdown'), {
+  type: 'bar',
+  data: {
+    labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
+    datasets: [
+      { label: "Download", data: [63.28, 67.58], backgroundColor: ["rgba(0,104,181,0.3)","rgba(108,117,125,0.3)"] },{ label: "Model Load", data: [0.0, 11.32], backgroundColor: ["rgba(0,104,181,0.44999999999999996)","rgba(108,117,125,0.44999999999999996)"] },{ label: "Preprocessing", data: [3.62, 6.56], backgroundColor: ["rgba(0,104,181,0.6)","rgba(108,117,125,0.6)"] },{ label: "Inference", data: [130.18, 187.62], backgroundColor: ["rgba(0,104,181,0.75)","rgba(108,117,125,0.75)"] },{ label: "Upload", data: [0.0, 0.0], backgroundColor: ["rgba(0,104,181,0.8999999999999999)","rgba(108,117,125,0.8999999999999999)"] }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: {
+      x: { stacked: true },
+      y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Milliseconds (lower is better)' } }
+    }
+  }
+});
+
+// Chart 4: Wall-clock per iteration
+
+new Chart(document.getElementById('chartWall'), {
+  type: 'line',
+  data: {
+    labels: ["Iter 1", "Iter 2", "Iter 3", "Iter 4", "Iter 5"],
+    datasets: [
+      { label: 'Managed (Intel Xeon 7i)', data: [123.57, 81.31, 81.89, 75.29, 49.98], borderColor: MANAGED_COLOR, backgroundColor: 'rgba(0,104,181,0.1)', fill: true, tension: 0.3 },
+      { label: 'Standard (Serverless)', data: [1.4, 1.63, 1.54, 1.44, 1.65], borderColor: STANDARD_COLOR, backgroundColor: 'rgba(108,117,125,0.1)', fill: true, tension: 0.3 },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: { y: { beginAtZero: true, title: { display: true, text: 'Seconds (lower is better)' } } }
+  }
+});
+
+
+// Chart 5: Distribution scatter
+function drawDist(canvasId, data, label, color) {
+  new Chart(document.getElementById(canvasId), {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: label,
+        data: data.map((v, i) => ({ x: i + 1, y: v })),
+        backgroundColor: color,
+        pointRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top' }, title: { display: true, text: label } },
+      scales: {
+        x: { title: { display: true, text: 'Image #' } },
+        y: { beginAtZero: true, title: { display: true, text: 'Total ms (lower is better)' } }
+      }
+    }
+  });
+}
+drawDist('chartDistManaged', [159.712, 159.899, 160.493, 160.655, 160.787, 161.071, 161.711, 161.751, 161.765, 161.777, 163.044, 163.075, 163.664, 163.755, 164.038, 164.255, 164.461, 164.698, 165.707, 165.714, 165.732, 165.85, 165.942, 166.123, 166.211, 166.232, 166.414, 166.483, 166.502, 166.72, 166.739, 166.923, 166.978, 167.001, 167.042, 167.08, 167.254, 167.407, 167.668, 167.711, 167.743, 167.839, 167.977, 168.118, 168.166, 168.242, 168.246, 168.513, 168.514, 168.61, 168.663, 168.741, 168.85, 169.072, 169.098, 169.194, 169.392, 169.452, 169.512, 169.625, 169.659, 169.744, 169.755, 169.864, 170.036, 170.058, 170.108, 170.152, 170.343, 170.35, 170.53, 170.574, 170.602, 170.904, 171.007, 171.072, 171.073, 171.202, 171.245, 171.303, 171.363, 171.389, 171.482, 171.533, 171.635, 171.635, 171.636, 171.639, 171.749, 171.923, 171.951, 171.988, 172.14, 172.153, 172.179, 172.339, 172.406, 172.418, 172.452, 172.47, 172.566, 172.714, 172.806, 172.813, 173.044, 173.051, 173.098, 173.109, 173.126, 173.169, 173.184, 173.326, 173.365, 173.376, 173.383, 173.5, 173.516, 173.522, 173.53, 173.603, 173.604, 173.813, 173.822, 173.825, 173.998, 174.057, 174.139, 174.186, 174.317, 174.321, 174.552, 174.555, 174.577, 174.653, 174.717, 174.729, 174.739, 174.745, 174.795, 174.857, 175.002, 175.132, 175.304, 175.353, 175.37, 175.39, 175.466, 175.679, 175.7, 175.814, 175.847, 175.848, 175.875, 175.944, 176.076, 176.25, 176.285, 176.421, 176.436, 176.505, 176.621, 176.621, 176.63, 176.702, 176.78, 176.831, 176.847, 176.949, 177.021, 177.121, 177.167, 177.173, 177.212, 177.219, 177.386, 177.426, 177.462, 177.652, 177.657, 177.679, 177.827, 177.836, 178.257, 178.401, 178.535, 178.82, 178.84, 178.909, 179.024, 179.092, 179.097, 179.251, 179.263, 179.457, 179.481, 179.534, 179.682, 179.694, 179.728, 180.123, 180.212, 180.315, 180.472, 180.689, 180.743, 180.847, 181.065, 181.233, 181.331, 181.505, 181.748, 182.103, 182.303, 182.48, 182.705, 182.709, 182.788, 182.873, 182.975, 183.128, 183.374, 183.409, 183.411, 183.558, 183.693, 183.722, 183.858, 183.898, 183.93, 183.993, 184.001, 184.31, 184.439, 184.477, 184.975, 185.235, 185.344, 185.571, 185.936, 186.149, 186.171, 186.271, 186.429, 186.532, 187.107, 187.126, 187.18, 187.323, 187.336, 187.406, 187.447, 187.727, 187.776, 187.778, 188.61, 188.71, 188.85, 188.875, 188.938, 188.974, 189.038, 189.145, 189.33, 189.414, 189.613, 189.762, 189.797, 189.913, 190.0, 190.129, 190.159, 190.517, 190.636, 190.657, 190.865, 191.18, 191.233, 191.334, 191.567, 191.88, 192.086, 192.088, 192.103, 192.329, 193.468, 193.47, 193.534, 193.725, 193.929, 194.015, 194.169, 194.276, 194.321, 194.411, 194.849, 195.039, 195.108, 195.254, 195.391, 195.617, 195.827, 195.953, 196.137, 196.317, 196.763, 197.123, 197.319, 197.594, 197.662, 197.831, 198.044, 198.439, 198.652, 198.824, 198.952, 198.962, 199.054, 199.125, 199.3, 199.378, 199.397, 199.654, 200.08, 200.413, 200.499, 200.802, 200.903, 200.958, 200.993, 201.03, 201.094, 201.487, 201.705, 201.733, 201.816, 201.984, 202.155, 202.461, 202.497, 202.547, 202.564, 202.87, 203.045, 203.239, 203.294, 203.882, 203.913, 204.393, 204.539, 204.652, 204.747, 204.758, 204.871, 205.111, 205.224, 205.225, 205.248, 205.408, 205.426, 205.68, 205.735, 205.745, 205.751, 205.82, 205.857, 205.968, 206.015, 206.092, 206.101, 207.066, 207.162, 207.232, 207.865, 207.882, 207.904, 208.111, 208.211, 208.373, 208.631, 208.717, 208.82, 209.09, 209.509, 209.571, 209.589, 209.686, 210.029, 210.833, 211.167, 211.393, 211.51, 211.643, 211.872, 211.99, 212.05, 212.229, 212.374, 212.477, 212.691, 213.488, 213.779, 213.781, 214.021, 214.078, 214.112, 214.371, 214.482, 214.508, 214.63, 214.915, 215.285, 215.644, 215.873, 216.624, 216.626, 217.325, 217.719, 217.752, 217.962, 218.485, 218.539, 218.928, 219.034, 219.051, 219.145, 219.148, 219.454, 220.579, 220.67, 220.813, 221.181, 221.269, 221.487, 221.534, 221.571, 221.787, 222.135, 222.67, 223.028, 223.26, 223.471, 223.519, 224.272, 224.464, 224.504, 224.972, 225.259, 225.597, 225.811, 226.205, 227.159, 227.262, 227.938, 228.303, 228.304, 228.707, 229.245, 229.527, 229.923, 229.96, 229.993, 230.275, 230.449, 231.282, 231.886, 232.005, 232.547, 233.747, 234.401, 234.57, 234.873, 234.959, 235.063, 235.103, 235.585, 235.635, 236.147, 236.15, 237.491, 239.422, 239.862, 240.103, 240.359, 240.881, 240.899, 241.854, 242.03, 242.304, 243.139, 243.192, 243.543, 243.777, 244.059, 244.236, 244.438, 244.715, 245.328, 247.276, 248.872, 249.824, 250.462, 251.093, 251.635, 251.726, 253.016, 253.426, 257.674, 260.735, 260.986, 264.063, 266.088, 266.191, 269.62, 270.533, 271.111, 273.343, 275.514, 276.819, 280.921, 285.432, 294.552, 305.375, 307.901, 406.284, 459.451], 'Managed (Intel Xeon 7i)', MANAGED_BG);
+drawDist('chartDistStandard', [181.827, 195.851, 198.554, 200.779, 201.399, 201.508, 201.516, 202.273, 202.361, 202.536, 202.821, 202.937, 203.211, 203.291, 203.416, 203.736, 203.789, 203.883, 203.893, 204.341, 204.466, 204.629, 204.677, 204.792, 204.973, 205.442, 205.636, 205.67, 205.947, 206.045, 206.086, 206.092, 206.241, 206.287, 206.422, 206.509, 206.54, 206.602, 206.604, 206.824, 207.231, 207.313, 207.531, 207.677, 207.706, 207.851, 207.866, 208.017, 208.06, 208.171, 208.191, 208.214, 208.279, 208.395, 208.687, 208.827, 208.844, 208.914, 208.914, 209.025, 209.175, 209.241, 209.306, 209.314, 209.452, 209.512, 209.519, 209.596, 209.626, 209.701, 209.796, 210.002, 210.151, 210.315, 210.4, 210.482, 210.508, 210.629, 211.163, 211.192, 211.364, 211.438, 211.46, 211.531, 211.666, 211.738, 211.863, 212.376, 212.42, 212.589, 212.61, 212.767, 212.905, 213.378, 213.391, 213.441, 213.546, 213.692, 213.828, 214.232, 214.484, 214.502, 214.605, 214.699, 214.932, 214.979, 215.358, 215.637, 215.753, 216.159, 216.29, 216.387, 216.661, 216.966, 217.056, 217.183, 217.39, 217.393, 217.44, 217.618, 217.669, 217.721, 217.824, 218.423, 218.549, 218.55, 218.564, 218.605, 218.635, 218.758, 218.781, 218.966, 219.042, 219.233, 219.806, 220.073, 220.946, 221.009, 221.159, 221.163, 221.228, 221.278, 221.356, 222.004, 222.017, 222.03, 222.682, 222.95, 223.131, 223.364, 223.491, 223.563, 223.67, 223.684, 223.946, 224.053, 224.126, 224.467, 224.638, 225.027, 226.052, 226.18, 226.253, 226.257, 226.272, 226.89, 226.989, 227.595, 227.784, 227.841, 228.478, 228.841, 229.665, 231.183, 231.519, 232.302, 232.369, 232.573, 232.783, 233.061, 233.774, 234.152, 234.834, 235.077, 235.896, 235.908, 236.339, 236.734, 236.781, 236.806, 237.198, 237.579, 238.755, 238.781, 238.924, 239.321, 239.364, 239.366, 239.958, 240.168, 240.197, 240.244, 241.209, 241.342, 241.35, 241.477, 241.825, 241.939, 241.957, 241.974, 242.154, 242.22, 242.7, 243.7, 243.859, 243.943, 244.659, 244.668, 245.201, 245.418, 245.452, 245.817, 245.921, 246.014, 246.1, 246.128, 246.39, 246.597, 246.865, 246.933, 247.026, 247.273, 247.489, 247.597, 247.73, 247.731, 247.758, 248.002, 248.157, 248.517, 248.721, 248.894, 249.068, 249.71, 249.813, 249.896, 250.429, 250.46, 250.522, 250.536, 250.651, 250.699, 250.729, 250.884, 251.061, 251.492, 251.62, 251.805, 251.932, 252.477, 252.728, 252.744, 252.85, 253.656, 253.757, 253.904, 254.026, 254.102, 254.27, 254.368, 254.698, 254.85, 255.165, 255.318, 255.395, 255.416, 255.503, 255.62, 255.654, 255.717, 255.817, 255.857, 256.154, 256.244, 256.293, 256.708, 256.827, 256.922, 257.121, 257.203, 257.756, 257.793, 257.894, 257.897, 257.983, 258.038, 258.186, 258.202, 258.45, 259.335, 259.337, 259.45, 259.531, 259.731, 259.796, 259.888, 260.493, 260.842, 260.852, 260.92, 261.095, 261.197, 261.433, 261.597, 261.625, 262.66, 263.032, 263.228, 263.62, 263.751, 263.77, 263.953, 264.303, 264.305, 264.664, 264.673, 264.753, 264.88, 264.95, 264.955, 265.089, 265.375, 265.605, 265.633, 265.786, 265.976, 265.978, 266.162, 266.181, 266.331, 267.209, 267.23, 267.453, 267.961, 268.319, 268.543, 269.084, 269.151, 269.225, 269.418, 269.431, 269.491, 270.503, 270.884, 270.893, 271.117, 271.181, 271.289, 271.623, 271.636, 271.653, 271.712, 272.116, 272.17, 272.59, 273.78, 273.993, 274.2, 274.729, 274.908, 274.926, 274.946, 275.151, 275.249, 275.529, 275.637, 275.797, 277.182, 277.408, 277.413, 277.648, 278.153, 278.444, 278.663, 278.668, 280.358, 281.348, 282.153, 283.136, 284.43, 284.438, 284.986, 285.245, 285.289, 286.103, 287.473, 287.496, 287.557, 288.45, 288.481, 288.512, 288.954, 289.788, 291.034, 291.976, 292.678, 292.863, 293.552, 294.145, 294.617, 294.68, 295.112, 296.014, 296.658, 297.241, 297.974, 298.039, 298.888, 300.496, 302.833, 303.765, 304.878, 305.634, 305.846, 306.69, 307.517, 308.097, 308.328, 311.577, 312.175, 314.189, 314.321, 318.338, 319.194, 321.511, 322.38, 323.977, 325.04, 327.836, 331.721, 332.798, 334.027, 334.336, 338.844, 344.285, 346.97, 347.517, 356.014, 357.15, 357.609, 371.009, 371.318, 378.024, 383.977, 386.651, 390.405, 392.062, 393.924, 394.146, 395.079, 395.582, 395.876, 396.037, 397.845, 398.858, 399.604, 402.36, 402.497, 403.068, 403.35, 403.987, 404.18, 405.965, 407.789, 408.294, 409.153, 410.45, 411.651, 412.887, 413.592, 414.197, 414.228, 414.778, 418.258, 419.651, 419.726, 420.529, 420.74, 421.752, 422.883, 424.114, 424.94, 425.646, 425.715, 427.233, 427.239, 429.235, 431.113, 431.164, 431.427, 433.278, 433.422, 435.482, 436.133, 438.899, 439.483, 440.771, 441.319, 441.494, 448.707, 449.697, 452.062, 454.551, 455.472, 457.093, 457.383, 463.621, 467.824, 487.619, 498.915, 518.415, 530.116, 583.147, 617.686, 680.245], 'Standard (Serverless)', STANDARD_BG);
+</script>
+</body>
+</html>
