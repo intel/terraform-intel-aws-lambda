@@ -1,0 +1,25 @@
+# DNN Image Classification Example - terraform.tfvars
+# Update these values for your environment
+
+owner_email = "Your.Email@domain.com"
+
+region = "us-east-1"
+name   = "intel-lambda-dnn"
+
+# Replace with your existing VPC resources
+vpc_id = "vpc-xxxxxxxxxxxxxxxxx"
+
+subnet_ids = [
+  "subnet-xxxxxxxxxxxxxxxxx",
+  "subnet-yyyyyyyyyyyyyyyyy",
+]
+
+# Optional: existing security group IDs (empty = create new)
+security_group_ids = []
+
+# S3 bucket names (leave empty for auto-generated names)
+# input_bucket_name  = ""
+# output_bucket_name = ""
+
+# Number of inference iterations per invocation (higher = more visible AMX advantage)
+# inference_iterations = 10

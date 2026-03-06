@@ -1,0 +1,792 @@
+#!/usr/bin/env python3
+"""
+Benchmark: Intel Xeon 7i Managed Instance Lambda vs Standard Serverless Lambda.
+
+Uploads test images to both the managed/ and standard/ prefixes in the S3
+input bucket, waits for each Lambda to produce results, then prints a
+side-by-side timing comparison.
+
+Usage:
+    # Batch — uses ./images folder by default:
+    python benchmark.py \
+        --input-bucket  <bucket-name> \
+        --output-bucket <bucket-name> \
+        [--iterations 5] [--warmup] [--timeout 180]
+
+    # Batch — custom folder:
+    python benchmark.py \
+        --input-bucket  <bucket-name> \
+        --output-bucket <bucket-name> \
+        --image-dir     /path/to/images/ \
+        [--iterations 5] [--warmup] [--timeout 180]
+
+    # Single image:
+    python benchmark.py \
+        --input-bucket  <bucket-name> \
+        --output-bucket <bucket-name> \
+        --image-path    <local-image-file> \
+        [--iterations 5] [--warmup] [--timeout 120]
+"""
+
+import argparse
+import glob
+import html
+import json
+import os
+import sys
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+
+import boto3
+from botocore.exceptions import ClientError
+
+s3 = boto3.client("s3")
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def upload_image(bucket, prefix, image_path, run_id):
+    """Upload test image to S3 under the given prefix with a unique key."""
+    ext = os.path.splitext(image_path)[1]
+    key = f"{prefix}test_{run_id}{ext}"
+    s3.upload_file(image_path, bucket, key)
+    return key
+
+
+def wait_for_result(bucket, result_key, timeout=120):
+    """Poll for result JSON in the output bucket."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            response = s3.get_object(Bucket=bucket, Key=result_key)
+            return json.loads(response["Body"].read().decode("utf-8"))
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "NoSuchKey":
+                time.sleep(2)
+            else:
+                raise
+    raise TimeoutError(f"Timeout waiting for s3://{bucket}/{result_key}")
+
+
+# ---------------------------------------------------------------------------
+# Benchmark
+# ---------------------------------------------------------------------------
+
+def collect_image_paths(args):
+    """Return a list of image file paths from --image-path or --image-dir."""
+    if args.image_path:
+        return [args.image_path]
+    patterns = ("*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp")
+    paths = []
+    for pat in patterns:
+        paths.extend(glob.glob(os.path.join(args.image_dir, pat)))
+    paths.sort()
+    if not paths:
+        print(f"Error: No images found in {args.image_dir}")
+        sys.exit(1)
+    return paths
+
+
+def upload_batch(bucket, prefix, image_paths, run_id, max_workers=16):
+    """Upload multiple images concurrently. Returns list of (image_basename, s3_key)."""
+    uploaded = []
+    failed = []
+
+    def _upload(img_path):
+        basename = os.path.splitext(os.path.basename(img_path))[0]
+        ext = os.path.splitext(img_path)[1]
+        key = f"{prefix}{basename}_{run_id}{ext}"
+        s3.upload_file(img_path, bucket, key)
+        return (basename, key)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = {pool.submit(_upload, p): p for p in image_paths}
+        for fut in as_completed(futures):
+            try:
+                uploaded.append(fut.result())
+            except Exception as exc:
+                failed.append((futures[fut], str(exc)))
+    if failed:
+        print(f"  Warning: {len(failed)} uploads failed")
+    return uploaded
+
+
+def wait_for_results_batch(bucket, result_keys, timeout=120, max_workers=16):
+    """Poll for multiple result JSONs concurrently. Returns list of results."""
+    results = []
+    timed_out = []
+
+    def _wait(key):
+        return wait_for_result(bucket, key, timeout=timeout)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        future_to_key = {pool.submit(_wait, k): k for k in result_keys}
+        for fut in as_completed(future_to_key):
+            key = future_to_key[fut]
+            try:
+                results.append(fut.result())
+            except TimeoutError:
+                timed_out.append(key)
+            except Exception as exc:
+                print(f"  Error fetching {key}: {exc}")
+                timed_out.append(key)
+    return results, timed_out
+
+
+def run_benchmark(args):
+    """Execute benchmark iterations and print comparison."""
+    image_paths = collect_image_paths(args)
+    batch_size = len(image_paths)
+    is_batch = batch_size > 1
+
+    if is_batch:
+        print(f"Batch mode: {batch_size} images per iteration")
+    print()
+
+    # Optional warmup (absorb cold-start / EC2 provisioning latency)
+    if args.warmup:
+        print("Running warmup invocations (results excluded from benchmark)...")
+        warmup_id = str(uuid.uuid4())[:8]
+        warmup_image = image_paths[0]  # single image for warmup
+        for prefix in ("managed/", "standard/"):
+            mode = prefix.rstrip("/")
+            upload_image(args.input_bucket, prefix, warmup_image, f"warmup_{warmup_id}")
+            result_key = f"results/{mode}/test_warmup_{warmup_id}_result.json"
+            try:
+                wait_for_result(args.output_bucket, result_key, timeout=180)
+                print(f"  {mode} warmup complete")
+            except TimeoutError:
+                print(f"  {mode} warmup timed out (may still be provisioning)")
+        print()
+
+    managed_results = []
+    standard_results = []
+    managed_wall_times = []
+    standard_wall_times = []
+
+    for i in range(args.iterations):
+        run_id = str(uuid.uuid4())[:8]
+        print(f"Iteration {i + 1}/{args.iterations} (run_id={run_id}, images={batch_size})...")
+
+        # Upload to both prefixes (concurrently for batch)
+        if is_batch:
+            t0 = time.time()
+            managed_uploads = upload_batch(args.input_bucket, "managed/", image_paths, run_id)
+            standard_uploads = upload_batch(args.input_bucket, "standard/", image_paths, run_id)
+            upload_time = time.time() - t0
+            print(f"  Uploaded {batch_size * 2} images in {upload_time:.1f}s")
+
+            # Build expected result keys
+            managed_keys = [
+                f"results/managed/{basename}_{run_id}_result.json"
+                for basename, _ in managed_uploads
+            ]
+            standard_keys = [
+                f"results/standard/{basename}_{run_id}_result.json"
+                for basename, _ in standard_uploads
+            ]
+
+            # Collect results concurrently, track wall-clock time per function
+            for label, keys, store, wall_store in [
+                ("Managed ", managed_keys, managed_results, managed_wall_times),
+                ("Standard", standard_keys, standard_results, standard_wall_times),
+            ]:
+                t_start = time.time()
+                results, timed_out = wait_for_results_batch(
+                    args.output_bucket, keys, timeout=args.timeout
+                )
+                wall_s = time.time() - t_start
+                wall_store.append(wall_s)
+                store.extend(results)
+                if results:
+                    avgs = [r["timing_ms"].get("inference_avg_per_iteration", 0) for r in results]
+                    totals = [r["timing_ms"].get("total", 0) for r in results]
+                    print(
+                        f"  {label}: {len(results)}/{batch_size} ok  "
+                        f"inference_avg={sum(avgs)/len(avgs):.1f}ms  "
+                        f"total_avg={sum(totals)/len(totals):.1f}ms  "
+                        f"wall={wall_s:.1f}s"
+                    )
+                if timed_out:
+                    print(f"  {label}: {len(timed_out)} TIMEOUTS")
+        else:
+            # Single-image mode (original behaviour)
+            upload_image(args.input_bucket, "managed/", image_paths[0], run_id)
+            upload_image(args.input_bucket, "standard/", image_paths[0], run_id)
+
+            managed_key = f"results/managed/test_{run_id}_result.json"
+            standard_key = f"results/standard/test_{run_id}_result.json"
+
+            for label, key, store, wall_store in [
+                ("Managed ", managed_key, managed_results, managed_wall_times),
+                ("Standard", standard_key, standard_results, standard_wall_times),
+            ]:
+                try:
+                    t_start = time.time()
+                    result = wait_for_result(args.output_bucket, key, timeout=args.timeout)
+                    wall_s = time.time() - t_start
+                    wall_store.append(wall_s)
+                    store.append(result)
+                    avg = result["timing_ms"].get("inference_avg_per_iteration", 0)
+                    total = result["timing_ms"].get("total", 0)
+                    print(f"  {label}: inference_avg={avg:.1f}ms  total={total:.1f}ms  wall={wall_s:.1f}s")
+                except TimeoutError:
+                    print(f"  {label}: TIMEOUT")
+
+    print_results(
+        managed_results, standard_results,
+        batch_size=batch_size,
+        managed_wall_times=managed_wall_times,
+        standard_wall_times=standard_wall_times,
+    )
+
+    generate_html_report(
+        managed_results, standard_results,
+        batch_size=batch_size,
+        iterations=args.iterations,
+        managed_wall_times=managed_wall_times,
+        standard_wall_times=standard_wall_times,
+        report_path=args.report,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reporting
+# ---------------------------------------------------------------------------
+
+def print_results(managed, standard, batch_size=1,
+                  managed_wall_times=None, standard_wall_times=None):
+    """Print formatted comparison table."""
+    if not managed or not standard:
+        print("\nInsufficient results for comparison.")
+        return
+
+    managed_wall_times = managed_wall_times or []
+    standard_wall_times = standard_wall_times or []
+
+    def avg(results, key):
+        vals = [r["timing_ms"].get(key, 0) for r in results]
+        return sum(vals) / len(vals) if vals else 0
+
+    def total_sum(results, key):
+        return sum(r["timing_ms"].get(key, 0) for r in results)
+
+    metrics = [
+        ("Inference (avg/iter)", "inference_avg_per_iteration"),
+        ("Inference (total)",    "inference_total"),
+        ("Preprocessing",       "preprocess"),
+        ("Model Load",          "model_load"),
+        ("Download",            "download"),
+        ("Upload",              "upload"),
+        ("Total",               "total"),
+    ]
+
+    w = 78
+    print(f"\n{'=' * w}")
+    print("  DNN Image Classification — Intel Xeon 7i vs Standard Lambda")
+    print(f"  Results: managed={len(managed)}, standard={len(standard)}")
+    if batch_size > 1:
+        print(f"  Batch size: {batch_size} images per iteration")
+    iters = managed[0].get("inference_iterations", "?")
+    print(f"  Inference iterations per invocation: {iters}")
+    print(f"{'=' * w}")
+
+    # --- Per-image average metrics ---
+    print(f"\n  Per-Image Averages (across all invocations):")
+    print(f"  {'Metric':<25} {'Managed (ms)':>14} {'Standard (ms)':>14} {'Speedup':>10}")
+    print(f"  {'-' * 25} {'-' * 14} {'-' * 14} {'-' * 10}")
+
+    for label, key in metrics:
+        m = avg(managed, key)
+        s = avg(standard, key)
+        speedup = s / m if m > 0 else float("inf")
+        print(f"  {label:<25} {m:>14.1f} {s:>14.1f} {speedup:>9.2f}x")
+
+    print(f"  {'-' * 25} {'-' * 14} {'-' * 14} {'-' * 10}")
+
+    # --- Aggregate totals ---
+    print(f"\n  Aggregate Processing Totals:")
+    print(f"  {'Metric':<35} {'Managed':>14} {'Standard':>14} {'Speedup':>10}")
+    print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
+
+    m_total_ms = total_sum(managed, "total")
+    s_total_ms = total_sum(standard, "total")
+    speedup = s_total_ms / m_total_ms if m_total_ms > 0 else float("inf")
+    print(f"  {'Sum of Lambda processing (ms)':<35} {m_total_ms:>14.0f} {s_total_ms:>14.0f} {speedup:>9.2f}x")
+
+    m_inf_ms = total_sum(managed, "inference_total")
+    s_inf_ms = total_sum(standard, "inference_total")
+    speedup = s_inf_ms / m_inf_ms if m_inf_ms > 0 else float("inf")
+    print(f"  {'Sum of inference time (ms)':<35} {m_inf_ms:>14.0f} {s_inf_ms:>14.0f} {speedup:>9.2f}x")
+
+    print(f"  {'Images processed':<35} {len(managed):>14} {len(standard):>14}")
+
+    if managed_wall_times and standard_wall_times:
+        m_wall = sum(managed_wall_times)
+        s_wall = sum(standard_wall_times)
+        speedup = s_wall / m_wall if m_wall > 0 else float("inf")
+        print(f"  {'Wall-clock total (s)':<35} {m_wall:>14.1f} {s_wall:>14.1f} {speedup:>9.2f}x")
+        m_avg_wall = m_wall / len(managed_wall_times)
+        s_avg_wall = s_wall / len(standard_wall_times)
+        speedup = s_avg_wall / m_avg_wall if m_avg_wall > 0 else float("inf")
+        print(f"  {'Wall-clock avg per iteration (s)':<35} {m_avg_wall:>14.1f} {s_avg_wall:>14.1f} {speedup:>9.2f}x")
+
+    print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
+
+    # Top prediction from first managed result
+    preds = managed[0].get("top5_predictions")
+    if preds:
+        top = preds[0]
+        print(f"\n  Top prediction: {top['class']} ({top['confidence'] * 100:.1f}%)")
+
+    print(f"{'=' * w}")
+
+
+# ---------------------------------------------------------------------------
+# HTML Report
+# ---------------------------------------------------------------------------
+
+def generate_html_report(managed, standard, batch_size=1, iterations=5,
+                         managed_wall_times=None, standard_wall_times=None,
+                         report_path="benchmark_report.html"):
+    """Generate a comprehensive HTML report with Chart.js graphs."""
+    if not managed or not standard:
+        return
+
+    managed_wall_times = managed_wall_times or []
+    standard_wall_times = standard_wall_times or []
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    iters = managed[0].get("inference_iterations", "?")
+
+    def _avg(results, key):
+        vals = [r["timing_ms"].get(key, 0) for r in results]
+        return round(sum(vals) / len(vals), 2) if vals else 0
+
+    def _total(results, key):
+        return round(sum(r["timing_ms"].get(key, 0) for r in results), 2)
+
+    # --- Data for charts ---
+    bar_metrics = [
+        ("Inference (avg/iter)", "inference_avg_per_iteration", "lower"),
+        ("Inference (total)", "inference_total", "lower"),
+        ("Preprocessing", "preprocess", "lower"),
+        ("Model Load", "model_load", "lower"),
+        ("Download", "download", "lower"),
+        ("Upload", "upload", "lower"),
+        ("Total", "total", "lower"),
+    ]
+
+    bar_labels = json.dumps([m[0] for m in bar_metrics])
+    bar_managed = json.dumps([_avg(managed, m[1]) for m in bar_metrics])
+    bar_standard = json.dumps([_avg(standard, m[1]) for m in bar_metrics])
+    bar_direction = json.dumps([m[2] for m in bar_metrics])
+
+    # Speedup data
+    speedups = []
+    speedup_labels = []
+    for label, key, _ in bar_metrics:
+        m = _avg(managed, key)
+        s = _avg(standard, key)
+        sp = round(s / m, 2) if m > 0 else 0
+        speedups.append(sp)
+        speedup_labels.append(label)
+
+    # Per-iteration wall-clock times
+    wall_iter_labels = json.dumps([f"Iter {i+1}" for i in range(len(managed_wall_times))])
+    wall_managed = json.dumps([round(t, 2) for t in managed_wall_times])
+    wall_standard = json.dumps([round(t, 2) for t in standard_wall_times])
+
+    # Distribution of per-image total times (histogram data)
+    m_totals = sorted([r["timing_ms"].get("total", 0) for r in managed])
+    s_totals = sorted([r["timing_ms"].get("total", 0) for r in standard])
+
+    # Aggregate stats
+    m_total_sum = _total(managed, "total")
+    s_total_sum = _total(standard, "total")
+    m_inf_sum = _total(managed, "inference_total")
+    s_inf_sum = _total(standard, "inference_total")
+    m_wall_total = round(sum(managed_wall_times), 1) if managed_wall_times else 0
+    s_wall_total = round(sum(standard_wall_times), 1) if standard_wall_times else 0
+
+    # Top predictions summary
+    top_preds = {}
+    for r in managed:
+        preds = r.get("top5_predictions", [])
+        if preds:
+            cls = preds[0]["class"]
+            top_preds[cls] = top_preds.get(cls, 0) + 1
+    top_preds_sorted = sorted(top_preds.items(), key=lambda x: -x[1])[:10]
+
+    # Timing breakdown for stacked chart
+    breakdown_keys = ["download", "model_load", "preprocess", "inference_total", "upload"]
+    breakdown_labels = ["Download", "Model Load", "Preprocessing", "Inference", "Upload"]
+    m_breakdown = [_avg(managed, k) for k in breakdown_keys]
+    s_breakdown = [_avg(standard, k) for k in breakdown_keys]
+
+    def _safe_speedup(a, b):
+        return round(b / a, 2) if a > 0 else 0
+
+    report_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DNN Benchmark Report — Intel Xeon 7i vs Standard Lambda</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  :root {{
+    --intel-blue: #0068B5;
+    --intel-light: #00AEEF;
+    --standard-gray: #6C757D;
+    --standard-light: #ADB5BD;
+    --bg: #F8F9FA;
+    --card-bg: #FFFFFF;
+    --text: #212529;
+    --text-muted: #6C757D;
+    --green: #28A745;
+    --border: #DEE2E6;
+  }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }}
+  .container {{ max-width: 1200px; margin: 0 auto; padding: 24px; }}
+  header {{ background: linear-gradient(135deg, var(--intel-blue), #004A8F); color: white; padding: 32px 0; margin-bottom: 24px; border-radius: 8px; }}
+  header .container {{ padding: 0 32px; }}
+  header h1 {{ font-size: 1.8rem; margin-bottom: 8px; }}
+  header p {{ opacity: 0.85; font-size: 0.95rem; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px; }}
+  .card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }}
+  .card h3 {{ font-size: 0.85rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; letter-spacing: 0.5px; }}
+  .card .value {{ font-size: 2rem; font-weight: 700; }}
+  .card .sub {{ font-size: 0.85rem; color: var(--text-muted); margin-top: 4px; }}
+  .speedup {{ color: var(--green); font-weight: 600; }}
+  .chart-card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 24px; margin-bottom: 24px; }}
+  .chart-card h2 {{ font-size: 1.15rem; margin-bottom: 4px; }}
+  .chart-card .direction {{ font-size: 0.8rem; color: var(--text-muted); margin-bottom: 16px; font-style: italic; }}
+  .chart-wrap {{ position: relative; width: 100%; max-height: 400px; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 12px; }}
+  th, td {{ padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--border); font-size: 0.9rem; }}
+  th {{ background: var(--bg); font-weight: 600; text-align: right; }}
+  th:first-child, td:first-child {{ text-align: left; }}
+  tr:hover td {{ background: #F1F3F5; }}
+  .badge {{ display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }}
+  .badge-managed {{ background: #E7F3FF; color: var(--intel-blue); }}
+  .badge-standard {{ background: #F0F0F0; color: var(--standard-gray); }}
+  .insight {{ background: #E8F5E9; border-left: 4px solid var(--green); padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 24px; }}
+  .insight h3 {{ color: var(--green); margin-bottom: 8px; }}
+  .insight ul {{ margin-left: 20px; }}
+  .insight li {{ margin-bottom: 4px; }}
+  footer {{ text-align: center; color: var(--text-muted); font-size: 0.8rem; padding: 24px 0; border-top: 1px solid var(--border); margin-top: 32px; }}
+  .pred-bar {{ display: flex; align-items: center; gap: 8px; margin: 4px 0; }}
+  .pred-bar .bar {{ height: 18px; background: var(--intel-light); border-radius: 3px; min-width: 4px; }}
+  .pred-bar .label {{ font-size: 0.85rem; min-width: 160px; }}
+  .pred-bar .count {{ font-size: 0.8rem; color: var(--text-muted); }}
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1>DNN Image Classification Benchmark</h1>
+    <p>Intel Xeon 7i Managed Instance Lambda vs Standard Serverless Lambda &mdash; {html.escape(timestamp)}</p>
+  </div>
+</header>
+
+<div class="container">
+
+<!-- Key Metrics Cards -->
+<div class="grid">
+  <div class="card">
+    <h3>Images Processed</h3>
+    <div class="value">{len(managed) + len(standard)}</div>
+    <div class="sub">{len(managed)} managed &middot; {len(standard)} standard &middot; {batch_size} per batch &middot; {iterations} iterations</div>
+  </div>
+  <div class="card">
+    <h3>Inference Speedup</h3>
+    <div class="value speedup">{_safe_speedup(_avg(managed, 'inference_avg_per_iteration'), _avg(standard, 'inference_avg_per_iteration'))}x</div>
+    <div class="sub">Avg per-iteration inference: <span class="badge badge-managed">{_avg(managed, 'inference_avg_per_iteration')} ms</span> vs <span class="badge badge-standard">{_avg(standard, 'inference_avg_per_iteration')} ms</span></div>
+  </div>
+  <div class="card">
+    <h3>End-to-End Speedup</h3>
+    <div class="value speedup">{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x</div>
+    <div class="sub">Avg total per image: <span class="badge badge-managed">{_avg(managed, 'total')} ms</span> vs <span class="badge badge-standard">{_avg(standard, 'total')} ms</span></div>
+  </div>
+  <div class="card">
+    <h3>Wall-Clock Total</h3>
+    <div class="value">{m_wall_total}s <span style="font-size:0.9rem;color:var(--text-muted)">vs</span> {s_wall_total}s</div>
+    <div class="sub"><span class="badge badge-managed">Managed</span> vs <span class="badge badge-standard">Standard</span> &mdash; <span class="speedup">{_safe_speedup(m_wall_total, s_wall_total)}x</span></div>
+  </div>
+</div>
+
+<!-- Key Insights -->
+<div class="insight">
+  <h3>Key Insights</h3>
+  <ul>
+    <li>Intel Xeon 7i managed instances achieved <strong>{_safe_speedup(_avg(managed, 'inference_avg_per_iteration'), _avg(standard, 'inference_avg_per_iteration'))}x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
+    <li>End-to-end per-image processing was <strong>{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x faster</strong> on managed instances.</li>
+    <li>Across all {len(managed)} managed invocations, total Lambda compute time was <strong>{round(m_total_sum/1000, 1)}s</strong> vs <strong>{round(s_total_sum/1000, 1)}s</strong> for standard.</li>
+    <li>Each invocation ran <strong>{iters} inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
+    <li>Wall-clock processing of all {batch_size} images per iteration averaged <strong>{round(m_wall_total / max(len(managed_wall_times),1), 1)}s</strong> (managed) vs <strong>{round(s_wall_total / max(len(standard_wall_times),1), 1)}s</strong> (standard).</li>
+  </ul>
+</div>
+
+<!-- Chart 1: Per-Image Average Comparison (grouped bar) -->
+<div class="chart-card">
+  <h2>Per-Image Average Timing Comparison</h2>
+  <div class="direction">&#9660; Lower is better for all metrics</div>
+  <div class="chart-wrap"><canvas id="chartAvg"></canvas></div>
+</div>
+
+<!-- Chart 2: Speedup Factor -->
+<div class="chart-card">
+  <h2>Speedup Factor (Standard / Managed)</h2>
+  <div class="direction">&#9650; Higher is better &mdash; values above 1.0x indicate managed instance advantage</div>
+  <div class="chart-wrap"><canvas id="chartSpeedup"></canvas></div>
+</div>
+
+<!-- Chart 3: Timing Breakdown Stacked Bar -->
+<div class="chart-card">
+  <h2>Average Processing Time Breakdown</h2>
+  <div class="direction">&#9660; Lower is better &mdash; shows where time is spent per image</div>
+  <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
+</div>
+
+<!-- Chart 4: Wall-Clock Per Iteration -->
+{"" if not managed_wall_times else f'''
+<div class="chart-card">
+  <h2>Wall-Clock Time Per Iteration ({batch_size} images each)</h2>
+  <div class="direction">&#9660; Lower is better &mdash; real-world time from upload to last result collected</div>
+  <div class="chart-wrap"><canvas id="chartWall"></canvas></div>
+</div>
+'''}
+
+<!-- Chart 5: Per-Image Total Time Distribution -->
+<div class="chart-card">
+  <h2>Per-Image Total Processing Time Distribution</h2>
+  <div class="direction">&#9660; Lower is better &mdash; each point is one Lambda invocation's total time</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+    <div><canvas id="chartDistManaged"></canvas></div>
+    <div><canvas id="chartDistStandard"></canvas></div>
+  </div>
+</div>
+
+<!-- Detailed Results Table -->
+<div class="chart-card">
+  <h2>Detailed Per-Image Average Metrics</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Metric</th>
+        <th>Managed (ms)</th>
+        <th>Standard (ms)</th>
+        <th>Speedup</th>
+        <th>Direction</th>
+      </tr>
+    </thead>
+    <tbody>
+      {"".join(f'''<tr>
+        <td>{lbl}</td>
+        <td>{_avg(managed, key)}</td>
+        <td>{_avg(standard, key)}</td>
+        <td class="speedup">{_safe_speedup(_avg(managed, key), _avg(standard, key))}x</td>
+        <td>&#9660; Lower is better</td>
+      </tr>''' for lbl, key, _ in bar_metrics)}
+    </tbody>
+  </table>
+</div>
+
+<!-- Aggregate Totals Table -->
+<div class="chart-card">
+  <h2>Aggregate Processing Totals</h2>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
+    <tbody>
+      <tr><td>Sum of Lambda processing</td><td>{round(m_total_sum, 1)} ms</td><td>{round(s_total_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_total_sum, s_total_sum)}x</td></tr>
+      <tr><td>Sum of inference time</td><td>{round(m_inf_sum, 1)} ms</td><td>{round(s_inf_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_inf_sum, s_inf_sum)}x</td></tr>
+      <tr><td>Images processed</td><td>{len(managed)}</td><td>{len(standard)}</td><td>&mdash;</td></tr>
+      <tr><td>Wall-clock total</td><td>{m_wall_total} s</td><td>{s_wall_total} s</td><td class="speedup">{_safe_speedup(m_wall_total, s_wall_total)}x</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Top Predictions -->
+{"" if not top_preds_sorted else f'''
+<div class="chart-card">
+  <h2>Top Predicted Classes (Managed Lambda)</h2>
+  <div style="margin-top:12px;">
+    {"".join(f'<div class="pred-bar"><span class="label">{html.escape(cls)}</span><div class="bar" style="width:{count*100//max(top_preds_sorted[0][1],1)}%"></div><span class="count">{count} images</span></div>' for cls, count in top_preds_sorted)}
+  </div>
+</div>
+'''}
+
+</div><!-- /.container -->
+
+<footer>
+  <p>Generated by benchmark.py &mdash; Intel Xeon 7i Lambda Managed Instance Benchmark &mdash; {html.escape(timestamp)}</p>
+</footer>
+
+<script>
+const MANAGED_COLOR = '#0068B5';
+const MANAGED_BG = 'rgba(0, 104, 181, 0.7)';
+const STANDARD_COLOR = '#6C757D';
+const STANDARD_BG = 'rgba(108, 117, 125, 0.7)';
+
+// Chart 1: Grouped bar — per-image averages
+new Chart(document.getElementById('chartAvg'), {{
+  type: 'bar',
+  data: {{
+    labels: {bar_labels},
+    datasets: [
+      {{ label: 'Managed (Intel Xeon 7i)', data: {bar_managed}, backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 }},
+      {{ label: 'Standard (Serverless)', data: {bar_standard}, backgroundColor: STANDARD_BG, borderColor: STANDARD_COLOR, borderWidth: 1 }},
+    ]
+  }},
+  options: {{
+    responsive: true,
+    plugins: {{ legend: {{ position: 'top' }} }},
+    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: 'Milliseconds (lower is better)' }} }} }}
+  }}
+}});
+
+// Chart 2: Speedup horizontal bar
+new Chart(document.getElementById('chartSpeedup'), {{
+  type: 'bar',
+  data: {{
+    labels: {json.dumps(speedup_labels)},
+    datasets: [{{
+      label: 'Speedup (x)',
+      data: {json.dumps(speedups)},
+      backgroundColor: speedups.map(v => v >= 1 ? 'rgba(40, 167, 69, 0.7)' : 'rgba(220, 53, 69, 0.7)'),
+      borderColor: speedups.map(v => v >= 1 ? '#28A745' : '#DC3545'),
+      borderWidth: 1
+    }}]
+  }},
+  options: {{
+    indexAxis: 'y',
+    responsive: true,
+    plugins: {{
+      legend: {{ display: false }},
+      annotation: {{ annotations: {{ line1: {{ type: 'line', xMin: 1, xMax: 1, borderColor: '#999', borderWidth: 1, borderDash: [4,4] }} }} }}
+    }},
+    scales: {{ x: {{ beginAtZero: true, title: {{ display: true, text: 'Speedup factor (higher is better)' }} }} }}
+  }}
+}});
+
+// Chart 3: Stacked breakdown
+new Chart(document.getElementById('chartBreakdown'), {{
+  type: 'bar',
+  data: {{
+    labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
+    datasets: [
+      {",".join(f'{{ label: "{breakdown_labels[i]}", data: [{m_breakdown[i]}, {s_breakdown[i]}], backgroundColor: ["rgba(0,104,181,{0.3+i*0.15})","rgba(108,117,125,{0.3+i*0.15})"] }}' for i in range(len(breakdown_keys)))}
+    ]
+  }},
+  options: {{
+    responsive: true,
+    plugins: {{ legend: {{ position: 'top' }} }},
+    scales: {{
+      x: {{ stacked: true }},
+      y: {{ stacked: true, beginAtZero: true, title: {{ display: true, text: 'Milliseconds (lower is better)' }} }}
+    }}
+  }}
+}});
+
+// Chart 4: Wall-clock per iteration
+{"" if not managed_wall_times else f'''
+new Chart(document.getElementById('chartWall'), {{
+  type: 'line',
+  data: {{
+    labels: {wall_iter_labels},
+    datasets: [
+      {{ label: 'Managed (Intel Xeon 7i)', data: {wall_managed}, borderColor: MANAGED_COLOR, backgroundColor: 'rgba(0,104,181,0.1)', fill: true, tension: 0.3 }},
+      {{ label: 'Standard (Serverless)', data: {wall_standard}, borderColor: STANDARD_COLOR, backgroundColor: 'rgba(108,117,125,0.1)', fill: true, tension: 0.3 }},
+    ]
+  }},
+  options: {{
+    responsive: true,
+    plugins: {{ legend: {{ position: 'top' }} }},
+    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: 'Seconds (lower is better)' }} }} }}
+  }}
+}});
+'''}
+
+// Chart 5: Distribution scatter
+function drawDist(canvasId, data, label, color) {{
+  new Chart(document.getElementById(canvasId), {{
+    type: 'scatter',
+    data: {{
+      datasets: [{{
+        label: label,
+        data: data.map((v, i) => ({{ x: i + 1, y: v }})),
+        backgroundColor: color,
+        pointRadius: 3,
+      }}]
+    }},
+    options: {{
+      responsive: true,
+      plugins: {{ legend: {{ position: 'top' }}, title: {{ display: true, text: label }} }},
+      scales: {{
+        x: {{ title: {{ display: true, text: 'Image #' }} }},
+        y: {{ beginAtZero: true, title: {{ display: true, text: 'Total ms (lower is better)' }} }}
+      }}
+    }}
+  }});
+}}
+drawDist('chartDistManaged', {json.dumps(m_totals)}, 'Managed (Intel Xeon 7i)', MANAGED_BG);
+drawDist('chartDistStandard', {json.dumps(s_totals)}, 'Standard (Serverless)', STANDARD_BG);
+</script>
+</body>
+</html>"""
+
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(report_html)
+    print(f"\n  HTML report saved to: {report_path}")
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Benchmark managed-instance vs standard Lambda DNN classification",
+    )
+    parser.add_argument("--input-bucket", required=True, help="S3 input bucket name")
+    parser.add_argument("--output-bucket", required=True, help="S3 output bucket name")
+    parser.add_argument("--image-path", help="Path to a single local test image")
+    parser.add_argument(
+        "--image-dir", default="./images",
+        help="Path to directory of images (default: ./images)",
+    )
+    parser.add_argument(
+        "--iterations", type=int, default=5,
+        help="Number of benchmark iterations (default: 5)",
+    )
+    parser.add_argument(
+        "--warmup", action="store_true",
+        help="Run warmup invocations before benchmark to absorb cold-start latency",
+    )
+    parser.add_argument(
+        "--timeout", type=int, default=120,
+        help="Seconds to wait per result before timeout (default: 120)",
+    )
+    parser.add_argument(
+        "--report", default="benchmark_report.html",
+        help="Path for the HTML report (default: benchmark_report.html)",
+    )
+    args = parser.parse_args()
+
+    if args.image_path and not os.path.isfile(args.image_path):
+        print(f"Error: Image file not found: {args.image_path}")
+        sys.exit(1)
+    if not args.image_path and not os.path.isdir(args.image_dir):
+        print(f"Error: Image directory not found: {args.image_dir}")
+        sys.exit(1)
+
+    run_benchmark(args)
+
+
+if __name__ == "__main__":
+    main()
