@@ -41,13 +41,13 @@ Both functions share the same container image, S3 buckets, and handler code. The
 
 AWS Lambda traditionally runs functions on shared, ephemeral infrastructure that AWS manages entirely — this is the **serverless** model. You upload code, AWS allocates compute on demand, and you pay only for the milliseconds your function executes. The underlying hardware is opaque: you have no control over CPU generation, cache topology, or instruction set extensions available to your workload.
 
-In late 2024, AWS introduced **Lambda Managed Instances**, which allow a Lambda function to run on a **dedicated EC2 instance** that you specify. The Lambda programming model stays the same (S3 triggers, event-driven invocations, automatic scaling within the instance), but the compute substrate is now a known, persistent machine. Key differences:
+In late 2024, AWS introduced **Lambda Managed Instances** [[3]](#references), which allow a Lambda function to run on a **dedicated EC2 instance** that you specify. The Lambda programming model stays the same (S3 triggers, event-driven invocations, automatic scaling within the instance), but the compute substrate is now a known, persistent machine. Key differences:
 
 | Aspect | Standard Serverless | Managed Instance |
 |---|---|---|
 | **Compute** | Shared fleet, hardware chosen by AWS | Dedicated EC2 instance you select (e.g., c7i.xlarge) |
 | **CPU control** | None — may land on any generation | Full — specific instance family guarantees CPU features |
-| **Pricing** | Per-GB-second + per-request | Provisioned EC2 hourly rate (flat, regardless of idle time) |
+| **Pricing** | Per-GB-second + per-request | EC2 hourly rate + 15% management fee + per-request (no GB-second duration charge) |
 | **Cold start** | Fast (~100-500 ms) but variable | Slower initial provision (EC2 launch), then consistently warm |
 | **Concurrency** | Up to thousands of parallel executions | Bounded by instance vCPUs/memory |
 | **Best for** | Bursty, low-compute, high-fanout workloads | Sustained compute-heavy workloads needing specific hardware (AI/ML inference, HPC, crypto) |
@@ -56,7 +56,7 @@ Managed instances are ideal when your workload benefits from specific hardware f
 
 ### Intel Xeon Scalable Processors (7i / Sapphire Rapids)
 
-The **Intel Xeon 7i** series (codenamed Sapphire Rapids, available on AWS as the `c7i` instance family) is Intel's 4th Generation Xeon Scalable processor. For AI/ML inference workloads, the key differentiator is **Intel AMX (Advanced Matrix Extensions)**:
+The **Intel Xeon 7i** series (codenamed Sapphire Rapids, available on AWS as the `c7i` instance family) is Intel's 4th Generation Xeon Scalable processor [[4]](#references). For AI/ML inference workloads, the key differentiator is **Intel AMX (Advanced Matrix Extensions)**:
 
 - **AMX** introduces dedicated matrix-multiply hardware (the Tile Matrix Multiply unit, or TMUL) directly on the CPU die. For INT8 and BF16 matrix operations, AMX delivers up to **8x higher throughput** per core compared to the previous generation's AVX-512 VNNI instructions.
 - **Why it matters for this benchmark:** Neural network inference is dominated by matrix multiplications (convolutions are implemented as GEMMs). MobileNet V2's forward pass through OpenCV DNN uses these operations heavily. When running on a Xeon 7i managed instance, OpenCV's DNN backend automatically leverages AMX-accelerated paths, producing measurably faster inference with zero code changes.
@@ -262,7 +262,7 @@ python benchmark.py \
 | `--iterations` | `5` | Number of benchmark iterations |
 | `--warmup` | off | Run warmup invocations before timing (absorbs cold-start) |
 | `--timeout` | `120` | Seconds to wait per result before timeout |
-| `--live-pricing` | **on** (default) | Queries the AWS Pricing API for current Lambda, EC2, and Provisioned Concurrency rates. Enabled by default |
+| `--live-pricing` | **on** (default) | Queries the AWS Pricing API for current Lambda and EC2 rates. Enabled by default |
 | `--no-live-pricing` | — | Disable live lookups and use hardcoded default rates instead |
 | `--instance-type` | `c7i.xlarge` | EC2 instance type for managed-instance cost lookup |
 | `--managed-hourly-rate` | `0.178` | Override the managed instance hourly cost (USD) |
@@ -288,7 +288,7 @@ Each Lambda invocation processes one image through a timed pipeline. Every phase
 | **Inference (per-iteration)** | A single `net.setInput()` + `net.forward()` pass through MobileNet V2 | Each of the N iterations (default 10, controlled by `inference_iterations` Terraform variable) is individually timed. This is where Intel AMX hardware acceleration on the Xeon 7i produces the largest speedup |
 | **Inference (total)** | Sum of all N individual iteration times | `sum(iteration_times_ms)` |
 | **Inference (avg/iter)** | Arithmetic mean of the N iteration times | `total_inference_ms / N` |
-| **Upload** | S3 `upload_file()` of the result JSON | `time.perf_counter()` around `s3.upload_file()`. Currently reported as 0 because the total is computed before upload; upload time is tracked separately |
+| **Upload** | S3 `upload_file()` of the result JSON | `time.perf_counter()` around `s3.upload_file()`. Measured on the first upload, then the result JSON is re-uploaded with the accurate timing included |
 | **Total** | Sum of Download + Model Load + Preprocess + Inference (total) | `download_ms + model_load_ms + preprocess_ms + total_inference_ms` |
 
 Each Lambda writes its timing results as a JSON file to the S3 output bucket. The benchmark script collects all of these JSONs and aggregates them.
@@ -301,7 +301,7 @@ The benchmark script runs multiple iterations (default 5), each uploading all im
 |---|---|
 | **Per-Image Averages** | Arithmetic mean of each timing field across all collected result JSONs (e.g., 2540 managed results → average of 2540 `inference_avg_per_iteration` values) |
 | **Speedup** | `Standard_avg / Managed_avg` for each metric. Values > 1.0x mean managed is faster |
-| **Wall-Clock Time Per Iteration** | Measured client-side with `time.time()` — the elapsed time from when result collection starts (after uploads) to when the last S3 result JSON is received for that iteration. This reflects real-world end-to-end throughput including Lambda scheduling, execution, and S3 propagation |
+| **Wall-Clock Time Per Iteration** | Measured client-side with `time.time()` — the elapsed time from when result collection starts (after S3 uploads are complete) to when the last result JSON is received for that iteration. Upload time is reported separately in the console output. This reflects real-world result-collection latency including Lambda scheduling, execution, and S3 propagation |
 | **Wall-Clock Total** | Sum of all per-iteration wall-clock times |
 | **Sum of Lambda Processing** | Sum of all per-image `total` values across every invocation (pure compute time inside Lambda, no client overhead) |
 | **Sum of Inference Time** | Sum of all per-image `inference_total` values across every invocation |
@@ -309,24 +309,28 @@ The benchmark script runs multiple iterations (default 5), each uploading all im
 
 #### Cost Estimation (benchmark.py)
 
-Cost estimates are derived from the measured timing data and pricing rates. By default the script queries the [AWS Pricing API](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/price-changes.html) at runtime for **live** Lambda, EC2, and Provisioned Concurrency rates in your deployment region. If the API call fails, it falls back to hardcoded defaults. Pass `--no-live-pricing` to skip the API call entirely.
+Cost estimates are derived from the measured timing data and pricing rates. By default the script queries the [AWS Pricing API](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/price-changes.html) at runtime for **live** Lambda and EC2 rates in your deployment region. If the API call fails, it falls back to hardcoded defaults. Pass `--no-live-pricing` to skip the API call entirely.
 
-The following rates are fetched (or used as fallback defaults):
+The following rates are fetched (or used as fallback defaults*):
 
-| Rate | Fallback Default | Source |
+| Rate | Fallback Default* | Source |
 |---|---|---|
-| Serverless Lambda GB-second | $0.0000166667 | AWS Lambda pricing, us-east-1, x86 |
-| Serverless Lambda request | $0.0000002 ($0.20 / 1M) | AWS Lambda pricing, us-east-1 |
-| Provisioned Concurrency GB-second | $0.0000041667 | AWS Lambda Provisioned Concurrency pricing, us-east-1 |
-| EC2 instance hourly (managed) | $0.178 | EC2 c7i.xlarge on-demand, us-east-1 |
+| Serverless Lambda GB-second | $0.0000166667 | AWS Lambda pricing, us-east-1, x86 [[1]](#references) |
+| Serverless Lambda request | $0.0000002 ($0.20 / 1M) | AWS Lambda pricing, us-east-1 [[1]](#references) |
+| EC2 instance hourly (managed) | $0.178 | EC2 c7i.xlarge on-demand, us-east-1 [[2]](#references) |
+| Management fee | 15% of EC2 cost | AWS Lambda Managed Instances pricing [[3]](#references) |
+| Managed request | $0.0000002 ($0.20 / 1M) | AWS Lambda pricing, us-east-1 [[1]](#references) |
 
-**Managed instance cost** includes two components:
+> \* Hardcoded fallback values were pulled from the AWS Pricing API on **March 9, 2026**. Actual rates may have changed since then — use live pricing (the default) for the most current figures.
+
+**Managed instance cost** includes three components. Unlike standard serverless Lambda, managed instances do **not** incur a per-duration GB-second charge — the compute cost is absorbed by the EC2 instance:
 
 | Component | Formula |
 |---|---|
 | **EC2 instance (amortised)** | `sum(duration_sec)` for all managed invocations × `(hourly_rate ÷ 3600)` |
-| **Provisioned Concurrency** | `sum(duration_sec × memory_GB)` for all managed invocations × provisioned GB-second rate |
-| **Managed total** | EC2 instance cost + Provisioned Concurrency cost |
+| **15% management fee** | `EC2 instance cost × 0.15` |
+| **Request charge** | `number_of_invocations × $0.20 / 1M` |
+| **Managed total** | EC2 instance cost + management fee + request charge |
 
 **Serverless cost**:
 
@@ -377,6 +381,15 @@ python benchmark.py \
 > - **Data transfer & S3** — S3 storage, PUT/GET requests, and cross-AZ/cross-region data transfer fees are not included
 >
 > Always consult the [AWS Lambda Pricing](https://aws.amazon.com/lambda/pricing/) and [EC2 Pricing](https://aws.amazon.com/ec2/pricing/) pages for current rates in your region.
+
+## References
+
+| # | Source | URL |
+|---|---|---|
+| [1] | AWS Lambda Pricing — Serverless (on-demand compute, requests) | https://aws.amazon.com/lambda/pricing/ |
+| [2] | Amazon EC2 On-Demand Pricing — c7i instance family | https://aws.amazon.com/ec2/pricing/on-demand/ |
+| [3] | AWS Lambda Managed Instances Pricing — EC2 cost + 15% management fee | https://aws.amazon.com/lambda/pricing/ ("Managed instances" tab) |
+| [4] | Intel Xeon Scalable Processors — 4th Gen (Sapphire Rapids) with AMX | https://www.intel.com/content/www/us/en/products/details/processors/xeon/scalable.html |
 
 #### Warmup Handling
 
@@ -460,9 +473,12 @@ Each result file contains:
     "preprocess": 8.567,
     "inference_total": 123.456,
     "inference_avg_per_iteration": 12.346,
+    "inference_iterations": [12.1, 12.5, 12.3, 12.2, 12.4, 12.6, 12.1, 12.3, 12.5, 12.4],
     "upload": 18.901,
     "total": 177.281
-  }
+  },
+  "lambda_memory_mb": 4096,
+  "lambda_function_name": "intel-lambda-dnn-managed"
 }
 ```
 
