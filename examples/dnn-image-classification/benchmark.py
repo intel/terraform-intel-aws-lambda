@@ -50,16 +50,17 @@ s3 = boto3.client("s3")
 # Standard serverless Lambda: per-GB-second + per-request
 DEFAULT_SERVERLESS_GB_SECOND_RATE = 0.0000166667   # us-east-1 x86
 DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
-# Managed instance Lambda: approximate costs for a c7i.xlarge (Intel Xeon 7i,
-# 4 vCPU / 8 GB) which is a common backing type.
-DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 on-demand us-east-1
-# Lambda Provisioned Concurrency charges on top of the instance:
-DEFAULT_PROVISIONED_GB_SECOND_RATE = 0.0000041667  # us-east-1 x86
+# Managed instance Lambda (aws_lambda_capacity_provider):
+#   1) EC2 instance cost — standard on-demand pricing for the backing instance
+#   2) 15% management fee — AWS charges 15% of the EC2 cost
+#   3) Request charge — $0.20 per 1M requests (no per-duration GB-second fee)
+DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 c7i.xlarge on-demand us-east-1
+MANAGED_INSTANCE_MGMT_FEE_PCT = 0.15  # 15% management fee on EC2 cost
+DEFAULT_MANAGED_REQUEST_RATE = 0.20 / 1_000_000  # $0.20 per 1M requests
 
 
 def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
-    """Query the AWS Pricing API for current Lambda, EC2, and Provisioned
-    Concurrency rates.
+    """Query the AWS Pricing API for current Lambda and EC2 rates.
 
     The Pricing API is only available in us-east-1 and ap-south-1, so we
     always connect to us-east-1 regardless of the workload region.  The
@@ -137,30 +138,6 @@ def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
     except Exception as exc:
         print(f"  [live-pricing] Lambda request lookup failed: {exc}")
 
-    # --- Lambda Provisioned Concurrency GB-second rate (managed instance) ---
-    try:
-        resp = pricing.get_products(
-            ServiceCode="AWSLambda",
-            Filters=[
-                {"Type": "TERM_MATCH", "Field": "location", "Value": location},
-                {"Type": "TERM_MATCH", "Field": "group", "Value": "AWS-Lambda-Provisioned-Duration"},
-            ],
-            MaxResults=10,
-        )
-        for item in resp.get("PriceList", []):
-            product = json.loads(item) if isinstance(item, str) else item
-            terms = product.get("terms", {}).get("OnDemand", {})
-            for term in terms.values():
-                for dim in term.get("priceDimensions", {}).values():
-                    desc = dim.get("description", "")
-                    if "GB-Second" in desc or "GB-second" in desc:
-                        price = float(dim["pricePerUnit"]["USD"])
-                        if price > 0:
-                            rates["provisioned_gb_sec_rate"] = price
-                            break
-    except Exception as exc:
-        print(f"  [live-pricing] Lambda Provisioned Concurrency lookup failed: {exc}")
-
     # --- EC2 on-demand hourly rate (managed instance backing) ---
     try:
         resp = pricing.get_products(
@@ -195,7 +172,6 @@ def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
     rates.setdefault("serverless_gb_sec_rate", DEFAULT_SERVERLESS_GB_SECOND_RATE)
     rates.setdefault("serverless_req_rate", DEFAULT_SERVERLESS_REQUEST_RATE)
     rates.setdefault("managed_hourly_rate", DEFAULT_MANAGED_HOURLY_RATE)
-    rates.setdefault("provisioned_gb_sec_rate", DEFAULT_PROVISIONED_GB_SECOND_RATE)
 
     return rates
 
@@ -204,13 +180,16 @@ def estimate_costs(managed_results, standard_results,
                    serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
                    serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
                    managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE,
-                   provisioned_gb_sec_rate=DEFAULT_PROVISIONED_GB_SECOND_RATE):
+                   managed_request_rate=DEFAULT_MANAGED_REQUEST_RATE,
+                   mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
     """Return a dict with cost estimates for both execution modes.
 
     Serverless cost  = sum(duration_sec * memory_gb) * gb_sec_rate + n * req_rate
-    Managed cost     = instance_cost + provisioned_concurrency_cost
+    Managed cost     = EC2 instance cost + 15% management fee + request charge
       instance_cost  = sum(duration_sec) * (hourly_rate / 3600)
-      provisioned    = sum(duration_sec * memory_gb) * provisioned_gb_sec_rate
+      mgmt_fee       = instance_cost * 0.15
+      requests       = n * request_rate
+    (No per-duration GB-second charge for managed instances.)
     """
     def _lambda_cost(results):
         total_gb_sec = 0.0
@@ -226,12 +205,12 @@ def estimate_costs(managed_results, standard_results,
     s_requests = len(standard_results) * serverless_req_rate
     s_total = s_compute + s_requests
 
-    # Managed — EC2 instance amortisation + Provisioned Concurrency charge
+    # Managed — EC2 instance (amortised) + 15% management fee + request charge
     m_total_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in managed_results)
     m_instance_cost = m_total_sec * (managed_hourly_rate / 3600.0)
-    m_gb_sec = _lambda_cost(managed_results)
-    m_provisioned_cost = m_gb_sec * provisioned_gb_sec_rate
-    m_total = m_instance_cost + m_provisioned_cost
+    m_mgmt_fee = m_instance_cost * mgmt_fee_pct
+    m_requests = len(managed_results) * managed_request_rate
+    m_total = m_instance_cost + m_mgmt_fee + m_requests
 
     per_image_s = s_total / max(len(standard_results), 1)
     per_image_m = m_total / max(len(managed_results), 1)
@@ -255,7 +234,8 @@ def estimate_costs(managed_results, standard_results,
         "serverless_gb_seconds": s_gb_sec,
         "managed_total": m_total,
         "managed_instance_cost": m_instance_cost,
-        "managed_provisioned_cost": m_provisioned_cost,
+        "managed_mgmt_fee": m_mgmt_fee,
+        "managed_request_cost": m_requests,
         "managed_compute_seconds": m_total_sec,
         "per_image_serverless": per_image_s,
         "per_image_managed": per_image_m,
@@ -464,7 +444,6 @@ def run_benchmark(args):
     gb_sec_rate = args.serverless_gb_second_rate
     req_rate = DEFAULT_SERVERLESS_REQUEST_RATE
     hourly_rate = args.managed_hourly_rate
-    prov_rate = DEFAULT_PROVISIONED_GB_SECOND_RATE
     pricing_source = "hardcoded defaults"
 
     if not args.no_live_pricing:
@@ -475,12 +454,11 @@ def run_benchmark(args):
             gb_sec_rate = live["serverless_gb_sec_rate"]
             req_rate = live["serverless_req_rate"]
             hourly_rate = live["managed_hourly_rate"]
-            prov_rate = live["provisioned_gb_sec_rate"]
             pricing_source = "AWS Pricing API (live)"
-            print(f"  Lambda GB-second            : ${gb_sec_rate}")
-            print(f"  Lambda request              : ${req_rate}")
-            print(f"  Provisioned Concurrency /GBs: ${prov_rate}")
-            print(f"  EC2 {args.instance_type} hourly     : ${hourly_rate}")
+            print(f"  Lambda GB-second       : ${gb_sec_rate}")
+            print(f"  Lambda request         : ${req_rate}")
+            print(f"  EC2 {args.instance_type} hourly: ${hourly_rate}")
+            print(f"  Management fee         : {MANAGED_INSTANCE_MGMT_FEE_PCT*100:.0f}% of EC2 cost")
         else:
             print("  Falling back to hardcoded defaults.")
 
@@ -489,7 +467,6 @@ def run_benchmark(args):
         serverless_gb_sec_rate=gb_sec_rate,
         serverless_req_rate=req_rate,
         managed_hourly_rate=hourly_rate,
-        provisioned_gb_sec_rate=prov_rate,
     )
     cost["pricing_source"] = pricing_source
 
@@ -605,7 +582,8 @@ def print_results(managed, standard, batch_size=1,
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
         print(f"  {'Total cost':<35} ${cost['managed_total']:>13.6f} ${cost['serverless_total']:>13.6f} {cost['savings_pct']:>8.1f}%")
         print(f"  {'  EC2 instance (amortised)':<35} ${cost['managed_instance_cost']:>13.6f} {'—':>14}")
-        print(f"  {'  Provisioned Concurrency':<35} ${cost['managed_provisioned_cost']:>13.6f} {'—':>14}")
+        print(f"  {'  15% management fee':<35} ${cost['managed_mgmt_fee']:>13.6f} {'—':>14}")
+        print(f"  {'  Request charge':<35} ${cost['managed_request_cost']:>13.6f} {'—':>14}")
         print(f"  {'Cost per image':<35} ${cost['per_image_managed']:>13.8f} ${cost['per_image_serverless']:>13.8f}")
         print(f"  {'GB-seconds (serverless)':<35} {'—':>14} {cost['serverless_gb_seconds']:>14.2f}")
         print(f"  {'Compute seconds (managed)':<35} {cost['managed_compute_seconds']:>14.2f} {'—':>14}")
@@ -616,8 +594,8 @@ def print_results(managed, standard, batch_size=1,
         print(f"  {'Images processed in 24h':<35} {cost['imgs_24h_managed']:>14,} {cost['imgs_24h_serverless']:>14,}")
         print(f"  {'Projected 24h cost':<35} ${cost['cost_24h_managed']:>13.4f} ${cost['cost_24h_serverless']:>13.4f} {cost['savings_24h_pct']:>8.1f}%")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
-        print(f"  Note: Managed cost = EC2 instance (amortised hourly) + Provisioned Concurrency (GB-second).")
-        print(f"  Serverless cost = GB-second charge + request charge.")
+        print(f"  Note: Managed cost = EC2 instance (amortised) + 15% management fee + request charge.")
+        print(f"  Serverless cost = GB-second duration charge + request charge.")
 
     # Top prediction from first managed result
     preds = managed[0].get("top5_predictions")
@@ -921,11 +899,14 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
 {"" if not cost else f'''
 <div class="chart-card">
   <h2>Estimated Compute Cost Comparison (USD)</h2>
-  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Managed cost is amortised from provisioned instance hourly rate. Serverless cost = GB-second charge + request charge.</p>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Managed cost = EC2 instance (amortised) + 15% management fee + request charge. No per-duration GB-second fee. Serverless cost = GB-second duration charge + request charge.</p>
   <table>
     <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
     <tbody>
       <tr><td>Total compute cost</td><td>${cost["managed_total"]:.6f}</td><td>${cost["serverless_total"]:.6f}</td></tr>
+      <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>${cost["managed_instance_cost"]:.6f}</td><td>&mdash;</td></tr>
+      <tr><td>&nbsp;&nbsp;15% management fee</td><td>${cost["managed_mgmt_fee"]:.6f}</td><td>&mdash;</td></tr>
+      <tr><td>&nbsp;&nbsp;Request charge</td><td>${cost["managed_request_cost"]:.6f}</td><td>&mdash;</td></tr>
       <tr><td>Cost per image</td><td>${cost["per_image_managed"]:.8f}</td><td>${cost["per_image_serverless"]:.8f}</td></tr>
       <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>{cost["serverless_gb_seconds"]:.2f}</td></tr>
       <tr><td>Compute seconds</td><td>{cost["managed_compute_seconds"]:.2f}</td><td>&mdash;</td></tr>

@@ -207,7 +207,7 @@ def _process_image(bucket: str, key: str) -> dict:
         )
         result_key = f"results/{EXECUTION_MODE}/{result_filename}"
 
-        # Pre-compute total without upload (upload measured after the fact)
+        # First upload: write result with upload=0 to measure upload latency
         pre_upload_total_ms = (
             download_ms + model_load_ms + preprocess_ms + total_inference_ms
         )
@@ -227,10 +227,19 @@ def _process_image(bucket: str, key: str) -> dict:
         )
         upload_ms = (time.perf_counter() - t0) * 1000
 
-        # Update in-memory result with final upload timing
+        # Re-upload with accurate upload timing included
         result["timing_ms"]["upload"] = round(upload_ms, 3)
         total_ms = pre_upload_total_ms + upload_ms
         result["timing_ms"]["total"] = round(total_ms, 3)
+
+        with open(local_result, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2)
+        s3.upload_file(
+            local_result,
+            OUTPUT_BUCKET,
+            result_key,
+            ExtraArgs={"ContentType": "application/json"},
+        )
 
         logger.info(
             "Classification complete | mode=%s | top-1=%s (%.2f%%) | "
