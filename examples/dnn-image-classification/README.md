@@ -78,19 +78,19 @@ pip install boto3
 
 ## Step 2: Download Test Images
 
-A helper script downloads 100 free stock photos from [Lorem Picsum](https://picsum.photos) (Unsplash-sourced, freely licensed) into the `images/` folder:
+A helper script downloads 500 free stock photos from [Lorem Picsum](https://picsum.photos) (Unsplash-sourced, freely licensed) into the `images/` folder:
 
 ```bash
 python download_images.py
 ```
 
-This creates 100 JPEG images (640x480, ~4.5 MB total) suitable for stressing DNN inference. The images are already included if you cloned the repository with the images folder populated.
+This creates 500 JPEG images (640x480, ~22.5 MB total) suitable for stressing DNN inference. The images are already included if you cloned the repository with the images folder populated.
 
 To verify:
 
 ```bash
 ls images/ | wc -l
-# Expected: 100+
+# Expected: 500+
 ```
 
 ## Step 3: Configure Terraform Variables
@@ -177,7 +177,7 @@ Key outputs:
 
 ## Step 5: Run the Benchmark
 
-### Batch Mode (recommended — 100 images)
+### Batch Mode (recommended — 500 images)
 
 Uploads all images from `./images/` per iteration, triggering 100+ concurrent Lambda invocations:
 
@@ -233,7 +233,7 @@ The benchmark prints a comparison table like:
 ========================================================================
   DNN Image Classification — Intel Xeon 7i vs Standard Lambda
   Results: managed=500, standard=500
-  Batch size: 100 images per iteration
+  Batch size: 500 images per iteration
   Inference iterations per invocation: 10
 ========================================================================
   Metric                     Managed (ms)  Standard (ms)    Speedup
@@ -268,7 +268,7 @@ The benchmark prints a comparison table like:
 - **Inference speedup**: Intel Xeon 7i with AMX typically shows **2-5x faster** inference compared to standard Lambda, depending on model complexity and iteration count.
 - **Higher `inference_iterations`** amplifies the compute advantage — set to 50+ for dramatic differences.
 - **Cold start**: Managed instances have a longer initial cold start (EC2 provisioning) but consistent warm performance. Use `--warmup` to exclude this from results.
-- **Batch (100 images)**: Stresses concurrency — watch for throttling on the standard Lambda side vs. consistent throughput on the managed instance.
+- **Batch (500 images)**: Stresses concurrency — watch for throttling on the standard Lambda side vs. consistent throughput on the managed instance.
 
 ### Inspecting Raw Results
 

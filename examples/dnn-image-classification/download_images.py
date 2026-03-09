@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Download 100 free stock images from Lorem Picsum for DNN image classification benchmarking.
+Download 500 free stock images from Lorem Picsum for DNN image classification benchmarking.
 Images are sourced from picsum.photos (free, no API key required, Unsplash-sourced photos).
 """
 
@@ -12,7 +12,7 @@ import urllib.error
 import concurrent.futures
 
 IMAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
-NUM_IMAGES = 100
+NUM_IMAGES = 500
 IMAGE_WIDTH = 640
 IMAGE_HEIGHT = 480
 
@@ -46,9 +46,8 @@ def download_image(image_id):
 def main():
     os.makedirs(IMAGES_DIR, exist_ok=True)
 
-    # Use a range of known-good Lorem Picsum image IDs (0-200 range has many valid images)
-    # Some IDs may be missing, so we try more than needed
-    candidate_ids = list(range(0, 250))
+    # Some Picsum IDs may be missing, so use a much larger ID range than needed.
+    candidate_ids = list(range(0, 2000))
 
     print(f"Downloading {NUM_IMAGES} images to {IMAGES_DIR}...")
     print(f"Image dimensions: {IMAGE_WIDTH}x{IMAGE_HEIGHT}")
