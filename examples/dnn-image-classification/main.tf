@@ -73,7 +73,7 @@ resource "null_resource" "docker_build_push" {
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
-    command     = "set -e && aws ecr get-login-password --region ${data.aws_region.current.id} | docker login --username AWS --password-stdin ${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.id}.amazonaws.com && docker build --platform linux/amd64 -t ${aws_ecr_repository.this.repository_url}:${local.image_tag} ${path.module} && for i in 1 2 3 4 5; do docker push ${aws_ecr_repository.this.repository_url}:${local.image_tag} && break || echo 'Push attempt $i failed, retrying in 10s...' && sleep 10; done"
+    command     = "set -e && aws ecr get-login-password --region ${data.aws_region.current.id} | docker login --username AWS --password-stdin ${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.id}.amazonaws.com && docker build --platform linux/amd64 --provenance=false -t ${aws_ecr_repository.this.repository_url}:${local.image_tag} ${path.module} && for i in 1 2 3 4 5; do docker push ${aws_ecr_repository.this.repository_url}:${local.image_tag} && break || echo 'Push attempt $i failed, retrying in 10s...' && sleep 10; done"
   }
 
   depends_on = [aws_ecr_repository.this]
@@ -106,7 +106,8 @@ module "intel_lambda_managed" {
   lambda_memory_size = 4096
 
   # S3-triggered pipeline — buckets + alias + permission + VPC endpoint
-  create_s3_buckets  = true
+  create_s3_buckets       = true
+  create_s3_notification  = false  # handled by combined_s3_notification below
   input_bucket_name  = var.input_bucket_name
   output_bucket_name = var.output_bucket_name
   s3_force_destroy   = true

@@ -297,13 +297,13 @@ resource "aws_vpc_endpoint" "lambda" {
 ################################################################################
 
 resource "time_sleep" "wait_for_lambda_permission" {
-  count           = var.create_s3_buckets ? 1 : 0
+  count           = var.create_s3_buckets && var.create_s3_notification ? 1 : 0
   depends_on      = [aws_lambda_permission.allow_s3[0]]
   create_duration = "60s"
 }
 
 resource "aws_s3_bucket_notification" "input_trigger" {
-  count  = var.create_s3_buckets ? 1 : 0
+  count  = var.create_s3_buckets && var.create_s3_notification ? 1 : 0
   bucket = aws_s3_bucket.input[0].id
 
   lambda_function {
@@ -315,7 +315,7 @@ resource "aws_s3_bucket_notification" "input_trigger" {
 
   depends_on = [
     aws_lambda_permission.allow_s3[0],
-    time_sleep.wait_for_lambda_permission[0],
+    time_sleep.wait_for_lambda_permission,
   ]
 }
 
