@@ -262,6 +262,11 @@ python benchmark.py \
 | `--iterations` | `5` | Number of benchmark iterations |
 | `--warmup` | off | Run warmup invocations before timing (absorbs cold-start) |
 | `--timeout` | `120` | Seconds to wait per result before timeout |
+| `--live-pricing` | **on** (default) | Queries the AWS Pricing API for current Lambda, EC2, and Provisioned Concurrency rates. Enabled by default |
+| `--no-live-pricing` | — | Disable live lookups and use hardcoded default rates instead |
+| `--instance-type` | `c7i.xlarge` | EC2 instance type for managed-instance cost lookup |
+| `--managed-hourly-rate` | `0.178` | Override the managed instance hourly cost (USD) |
+| `--serverless-gb-second-rate` | `0.0000166667` | Override the serverless Lambda per-GB-second rate (USD) |
 
 > **Tip:** Use `--warmup` on first runs. Managed instances need time to provision the underlying EC2 instance on the first invocation. Use `--timeout 180` or higher for batch runs.
 
@@ -304,40 +309,70 @@ The benchmark script runs multiple iterations (default 5), each uploading all im
 
 #### Cost Estimation (benchmark.py)
 
-Cost estimates are derived from the measured timing data and **hardcoded default pricing rates** — they are **not** pulled live from the AWS Pricing API. The defaults reflect published on-demand prices for **us-east-1 (x86)** as of the time of writing:
+Cost estimates are derived from the measured timing data and pricing rates. By default the script queries the [AWS Pricing API](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/price-changes.html) at runtime for **live** Lambda, EC2, and Provisioned Concurrency rates in your deployment region. If the API call fails, it falls back to hardcoded defaults. Pass `--no-live-pricing` to skip the API call entirely.
 
-| Rate | Default Value | Source |
+The following rates are fetched (or used as fallback defaults):
+
+| Rate | Fallback Default | Source |
 |---|---|---|
-| Serverless GB-second | $0.0000166667 | AWS Lambda pricing, us-east-1, x86 |
-| Serverless request | $0.0000002 ($0.20 / 1M) | AWS Lambda pricing, us-east-1 |
-| Managed instance hourly | $0.178 | EC2 c7i.xlarge on-demand, us-east-1 |
+| Serverless Lambda GB-second | $0.0000166667 | AWS Lambda pricing, us-east-1, x86 |
+| Serverless Lambda request | $0.0000002 ($0.20 / 1M) | AWS Lambda pricing, us-east-1 |
+| Provisioned Concurrency GB-second | $0.0000041667 | AWS Lambda Provisioned Concurrency pricing, us-east-1 |
+| EC2 instance hourly (managed) | $0.178 | EC2 c7i.xlarge on-demand, us-east-1 |
 
-These rates are used to compute:
+**Managed instance cost** includes two components:
 
-| Cost Metric | Formula |
+| Component | Formula |
 |---|---|
-| **Serverless compute cost** | `sum(duration_sec × memory_GB)` for all standard invocations × GB-second rate |
-| **Serverless request cost** | `number_of_invocations × request_rate` |
+| **EC2 instance (amortised)** | `sum(duration_sec)` for all managed invocations × `(hourly_rate ÷ 3600)` |
+| **Provisioned Concurrency** | `sum(duration_sec × memory_GB)` for all managed invocations × provisioned GB-second rate |
+| **Managed total** | EC2 instance cost + Provisioned Concurrency cost |
+
+**Serverless cost**:
+
+| Component | Formula |
+|---|---|
+| **Compute cost** | `sum(duration_sec × memory_GB)` for all standard invocations × GB-second rate |
+| **Request cost** | `number_of_invocations × request_rate` |
 | **Serverless total** | Compute cost + Request cost |
-| **Managed instance cost** | `sum(duration_sec)` for all managed invocations × `(hourly_rate ÷ 3600)` — amortized fraction of the provisioned instance |
+
+**Derived metrics**:
+
+| Metric | Formula |
+|---|---|
 | **Cost per image** | Total cost ÷ number of images processed |
 | **Savings %** | `(1 − managed_total / serverless_total) × 100` |
-| **24-hour projection** | `86400 / avg_per_image_seconds` = images processable in 24h; multiplied by per-image cost for projected daily cost |
+| **24-hour projection** | `86400 / avg_per_image_seconds` = images processable in 24h; multiplied by per-image cost |
 
-To override the defaults for your region or pricing tier:
+To look up pricing for a different instance type:
 
 ```bash
 python benchmark.py \
     --input-bucket ... --output-bucket ... \
+    --instance-type c7i.2xlarge
+```
+
+**Disable live pricing** and use hardcoded fallback rates:
+
+```bash
+python benchmark.py \
+    --input-bucket ... --output-bucket ... \
+    --no-live-pricing
+```
+
+**Manual overrides** — specify exact rates directly (overrides both live and default):
+
+```bash
+python benchmark.py \
+    --input-bucket ... --output-bucket ... \
+    --no-live-pricing \
     --managed-hourly-rate 0.204 \
     --serverless-gb-second-rate 0.0000166667
 ```
 
-> **\* Disclaimer:** All cost figures are estimates based on hardcoded default rates and should not be treated as exact billing amounts. Actual AWS costs vary by:
-> - **Region** — pricing differs across AWS regions (e.g., us-west-2, eu-west-1)
+> **\* Disclaimer:** All cost figures are estimates and should not be treated as exact billing amounts. Even with live pricing, actual AWS costs vary by:
 > - **Pricing tier** — Savings Plans, Reserved Instances, and Spot pricing can significantly reduce EC2 costs
 > - **Lambda free tier** — the first 1M requests and 400,000 GB-seconds per month are free
-> - **Instance type** — managed instance costs depend on the EC2 instance family selected (c7i.xlarge is used as the default here)
 > - **Idle time** — the managed cost model assumes full utilization; in practice, provisioned instances incur cost even when idle
 > - **Data transfer & S3** — S3 storage, PUT/GET requests, and cross-AZ/cross-region data transfer fees are not included
 >
