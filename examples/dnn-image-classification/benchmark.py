@@ -50,20 +50,167 @@ s3 = boto3.client("s3")
 # Standard serverless Lambda: per-GB-second + per-request
 DEFAULT_SERVERLESS_GB_SECOND_RATE = 0.0000166667   # us-east-1 x86
 DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
-# Managed instance Lambda (provisioned EC2): approximate hourly cost for a
-# c7i.xlarge (Intel Xeon 7i, 4 vCPU / 8 GB) which is a common backing type.
-DEFAULT_MANAGED_HOURLY_RATE = 0.178  # on-demand us-east-1
+# Managed instance Lambda: approximate costs for a c7i.xlarge (Intel Xeon 7i,
+# 4 vCPU / 8 GB) which is a common backing type.
+DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 on-demand us-east-1
+# Lambda Provisioned Concurrency charges on top of the instance:
+DEFAULT_PROVISIONED_GB_SECOND_RATE = 0.0000041667  # us-east-1 x86
+
+
+def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
+    """Query the AWS Pricing API for current Lambda, EC2, and Provisioned
+    Concurrency rates.
+
+    The Pricing API is only available in us-east-1 and ap-south-1, so we
+    always connect to us-east-1 regardless of the workload region.  The
+    *filter* values use the workload region so prices match the deployment.
+
+    Returns a dict with keys matching estimate_costs() parameters.  On any
+    failure the hardcoded defaults are returned with a warning printed.
+    """
+
+    # The Pricing API uses long-form region names (e.g. "US East (N. Virginia)")
+    region_map = {
+        "us-east-1": "US East (N. Virginia)",
+        "us-east-2": "US East (Ohio)",
+        "us-west-1": "US West (N. California)",
+        "us-west-2": "US West (Oregon)",
+        "eu-west-1": "EU (Ireland)",
+        "eu-west-2": "EU (London)",
+        "eu-central-1": "EU (Frankfurt)",
+        "ap-south-1": "Asia Pacific (Mumbai)",
+        "ap-southeast-1": "Asia Pacific (Singapore)",
+        "ap-southeast-2": "Asia Pacific (Sydney)",
+        "ap-northeast-1": "Asia Pacific (Tokyo)",
+    }
+    location = region_map.get(region)
+    if not location:
+        print(f"  [live-pricing] Region '{region}' not in lookup table; using defaults.")
+        return None
+
+    pricing = boto3.client("pricing", region_name="us-east-1")
+    rates = {}
+
+    # --- Lambda GB-second rate ---
+    try:
+        resp = pricing.get_products(
+            ServiceCode="AWSLambda",
+            Filters=[
+                {"Type": "TERM_MATCH", "Field": "location", "Value": location},
+                {"Type": "TERM_MATCH", "Field": "group", "Value": "AWS-Lambda-Duration"},
+            ],
+            MaxResults=10,
+        )
+        for item in resp.get("PriceList", []):
+            product = json.loads(item) if isinstance(item, str) else item
+            terms = product.get("terms", {}).get("OnDemand", {})
+            for term in terms.values():
+                for dim in term.get("priceDimensions", {}).values():
+                    desc = dim.get("description", "")
+                    if "GB-Second" in desc or "GB-second" in desc:
+                        price = float(dim["pricePerUnit"]["USD"])
+                        if price > 0:
+                            rates["serverless_gb_sec_rate"] = price
+                            break
+    except Exception as exc:
+        print(f"  [live-pricing] Lambda duration lookup failed: {exc}")
+
+    # --- Lambda request rate ---
+    try:
+        resp = pricing.get_products(
+            ServiceCode="AWSLambda",
+            Filters=[
+                {"Type": "TERM_MATCH", "Field": "location", "Value": location},
+                {"Type": "TERM_MATCH", "Field": "group", "Value": "AWS-Lambda-Requests"},
+            ],
+            MaxResults=10,
+        )
+        for item in resp.get("PriceList", []):
+            product = json.loads(item) if isinstance(item, str) else item
+            terms = product.get("terms", {}).get("OnDemand", {})
+            for term in terms.values():
+                for dim in term.get("priceDimensions", {}).values():
+                    price = float(dim["pricePerUnit"]["USD"])
+                    if price > 0:
+                        rates["serverless_req_rate"] = price
+                        break
+    except Exception as exc:
+        print(f"  [live-pricing] Lambda request lookup failed: {exc}")
+
+    # --- Lambda Provisioned Concurrency GB-second rate (managed instance) ---
+    try:
+        resp = pricing.get_products(
+            ServiceCode="AWSLambda",
+            Filters=[
+                {"Type": "TERM_MATCH", "Field": "location", "Value": location},
+                {"Type": "TERM_MATCH", "Field": "group", "Value": "AWS-Lambda-Provisioned-Duration"},
+            ],
+            MaxResults=10,
+        )
+        for item in resp.get("PriceList", []):
+            product = json.loads(item) if isinstance(item, str) else item
+            terms = product.get("terms", {}).get("OnDemand", {})
+            for term in terms.values():
+                for dim in term.get("priceDimensions", {}).values():
+                    desc = dim.get("description", "")
+                    if "GB-Second" in desc or "GB-second" in desc:
+                        price = float(dim["pricePerUnit"]["USD"])
+                        if price > 0:
+                            rates["provisioned_gb_sec_rate"] = price
+                            break
+    except Exception as exc:
+        print(f"  [live-pricing] Lambda Provisioned Concurrency lookup failed: {exc}")
+
+    # --- EC2 on-demand hourly rate (managed instance backing) ---
+    try:
+        resp = pricing.get_products(
+            ServiceCode="AmazonEC2",
+            Filters=[
+                {"Type": "TERM_MATCH", "Field": "location", "Value": location},
+                {"Type": "TERM_MATCH", "Field": "instanceType", "Value": instance_type},
+                {"Type": "TERM_MATCH", "Field": "operatingSystem", "Value": "Linux"},
+                {"Type": "TERM_MATCH", "Field": "tenancy", "Value": "Shared"},
+                {"Type": "TERM_MATCH", "Field": "preInstalledSw", "Value": "NA"},
+                {"Type": "TERM_MATCH", "Field": "capacitystatus", "Value": "Used"},
+            ],
+            MaxResults=10,
+        )
+        for item in resp.get("PriceList", []):
+            product = json.loads(item) if isinstance(item, str) else item
+            terms = product.get("terms", {}).get("OnDemand", {})
+            for term in terms.values():
+                for dim in term.get("priceDimensions", {}).values():
+                    price = float(dim["pricePerUnit"]["USD"])
+                    if price > 0:
+                        rates["managed_hourly_rate"] = price
+                        break
+    except Exception as exc:
+        print(f"  [live-pricing] EC2 {instance_type} lookup failed: {exc}")
+
+    if not rates:
+        print("  [live-pricing] No rates retrieved; falling back to defaults.")
+        return None
+
+    # Fill in any missing rates with defaults
+    rates.setdefault("serverless_gb_sec_rate", DEFAULT_SERVERLESS_GB_SECOND_RATE)
+    rates.setdefault("serverless_req_rate", DEFAULT_SERVERLESS_REQUEST_RATE)
+    rates.setdefault("managed_hourly_rate", DEFAULT_MANAGED_HOURLY_RATE)
+    rates.setdefault("provisioned_gb_sec_rate", DEFAULT_PROVISIONED_GB_SECOND_RATE)
+
+    return rates
 
 
 def estimate_costs(managed_results, standard_results,
                    serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
                    serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
-                   managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE):
+                   managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE,
+                   provisioned_gb_sec_rate=DEFAULT_PROVISIONED_GB_SECOND_RATE):
     """Return a dict with cost estimates for both execution modes.
 
     Serverless cost  = sum(duration_sec * memory_gb) * gb_sec_rate + n * req_rate
-    Managed cost     = sum(duration_sec) * (hourly_rate / 3600)
-                       (amortised share of the provisioned instance)
+    Managed cost     = instance_cost + provisioned_concurrency_cost
+      instance_cost  = sum(duration_sec) * (hourly_rate / 3600)
+      provisioned    = sum(duration_sec * memory_gb) * provisioned_gb_sec_rate
     """
     def _lambda_cost(results):
         total_gb_sec = 0.0
@@ -79,9 +226,12 @@ def estimate_costs(managed_results, standard_results,
     s_requests = len(standard_results) * serverless_req_rate
     s_total = s_compute + s_requests
 
-    # Managed — cost is the fraction of the provisioned hour actually used
+    # Managed — EC2 instance amortisation + Provisioned Concurrency charge
     m_total_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in managed_results)
-    m_total = m_total_sec * (managed_hourly_rate / 3600.0)
+    m_instance_cost = m_total_sec * (managed_hourly_rate / 3600.0)
+    m_gb_sec = _lambda_cost(managed_results)
+    m_provisioned_cost = m_gb_sec * provisioned_gb_sec_rate
+    m_total = m_instance_cost + m_provisioned_cost
 
     per_image_s = s_total / max(len(standard_results), 1)
     per_image_m = m_total / max(len(managed_results), 1)
@@ -104,6 +254,8 @@ def estimate_costs(managed_results, standard_results,
         "serverless_total": s_total,
         "serverless_gb_seconds": s_gb_sec,
         "managed_total": m_total,
+        "managed_instance_cost": m_instance_cost,
+        "managed_provisioned_cost": m_provisioned_cost,
         "managed_compute_seconds": m_total_sec,
         "per_image_serverless": per_image_s,
         "per_image_managed": per_image_m,
@@ -309,12 +461,37 @@ def run_benchmark(args):
                     print(f"  {label}: TIMEOUT")
 
     # Cost estimation
+    gb_sec_rate = args.serverless_gb_second_rate
+    req_rate = DEFAULT_SERVERLESS_REQUEST_RATE
+    hourly_rate = args.managed_hourly_rate
+    prov_rate = DEFAULT_PROVISIONED_GB_SECOND_RATE
+    pricing_source = "hardcoded defaults"
+
+    if not args.no_live_pricing:
+        region = s3.meta.region_name or "us-east-1"
+        print(f"\nFetching live pricing from AWS Pricing API (region: {region}) ...")
+        live = fetch_live_pricing(region=region, instance_type=args.instance_type)
+        if live:
+            gb_sec_rate = live["serverless_gb_sec_rate"]
+            req_rate = live["serverless_req_rate"]
+            hourly_rate = live["managed_hourly_rate"]
+            prov_rate = live["provisioned_gb_sec_rate"]
+            pricing_source = "AWS Pricing API (live)"
+            print(f"  Lambda GB-second            : ${gb_sec_rate}")
+            print(f"  Lambda request              : ${req_rate}")
+            print(f"  Provisioned Concurrency /GBs: ${prov_rate}")
+            print(f"  EC2 {args.instance_type} hourly     : ${hourly_rate}")
+        else:
+            print("  Falling back to hardcoded defaults.")
+
     cost = estimate_costs(
         managed_results, standard_results,
-        serverless_gb_sec_rate=args.serverless_gb_second_rate,
-        serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
-        managed_hourly_rate=args.managed_hourly_rate,
+        serverless_gb_sec_rate=gb_sec_rate,
+        serverless_req_rate=req_rate,
+        managed_hourly_rate=hourly_rate,
+        provisioned_gb_sec_rate=prov_rate,
     )
+    cost["pricing_source"] = pricing_source
 
     print_results(
         managed_results, standard_results,
@@ -422,10 +599,13 @@ def print_results(managed, standard, batch_size=1,
 
     # --- Compute cost comparison ---
     if cost:
-        print(f"\n  Estimated Compute Cost (USD):")
+        source_label = cost.get("pricing_source", "hardcoded defaults")
+        print(f"\n  Estimated Compute Cost (USD)  [rates: {source_label}]")
         print(f"  {'Metric':<35} {'Managed':>14} {'Standard':>14} {'Savings':>10}")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
         print(f"  {'Total cost':<35} ${cost['managed_total']:>13.6f} ${cost['serverless_total']:>13.6f} {cost['savings_pct']:>8.1f}%")
+        print(f"  {'  EC2 instance (amortised)':<35} ${cost['managed_instance_cost']:>13.6f} {'—':>14}")
+        print(f"  {'  Provisioned Concurrency':<35} ${cost['managed_provisioned_cost']:>13.6f} {'—':>14}")
         print(f"  {'Cost per image':<35} ${cost['per_image_managed']:>13.8f} ${cost['per_image_serverless']:>13.8f}")
         print(f"  {'GB-seconds (serverless)':<35} {'—':>14} {cost['serverless_gb_seconds']:>14.2f}")
         print(f"  {'Compute seconds (managed)':<35} {cost['managed_compute_seconds']:>14.2f} {'—':>14}")
@@ -436,7 +616,7 @@ def print_results(managed, standard, batch_size=1,
         print(f"  {'Images processed in 24h':<35} {cost['imgs_24h_managed']:>14,} {cost['imgs_24h_serverless']:>14,}")
         print(f"  {'Projected 24h cost':<35} ${cost['cost_24h_managed']:>13.4f} ${cost['cost_24h_serverless']:>13.4f} {cost['savings_24h_pct']:>8.1f}%")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
-        print(f"  Note: Managed cost is amortised from provisioned instance hourly rate.")
+        print(f"  Note: Managed cost = EC2 instance (amortised hourly) + Provisioned Concurrency (GB-second).")
         print(f"  Serverless cost = GB-second charge + request charge.")
 
     # Top prediction from first managed result
@@ -944,6 +1124,14 @@ def main():
     parser.add_argument(
         "--serverless-gb-second-rate", type=float, default=DEFAULT_SERVERLESS_GB_SECOND_RATE,
         help=f"Serverless Lambda per-GB-second rate in USD (default: {DEFAULT_SERVERLESS_GB_SECOND_RATE})",
+    )
+    parser.add_argument(
+        "--no-live-pricing", action="store_true",
+        help="Disable live AWS Pricing API lookups and use hardcoded default rates instead",
+    )
+    parser.add_argument(
+        "--instance-type", default="c7i.xlarge",
+        help="EC2 instance type for managed-instance cost lookup (default: c7i.xlarge)",
     )
     args = parser.parse_args()
 
