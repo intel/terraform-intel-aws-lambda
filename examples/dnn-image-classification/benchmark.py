@@ -44,6 +44,77 @@ from botocore.exceptions import ClientError
 
 s3 = boto3.client("s3")
 
+# ---------------------------------------------------------------------------
+# Cost estimation defaults (USD)
+# ---------------------------------------------------------------------------
+# Standard serverless Lambda: per-GB-second + per-request
+DEFAULT_SERVERLESS_GB_SECOND_RATE = 0.0000166667   # us-east-1 x86
+DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
+# Managed instance Lambda (provisioned EC2): approximate hourly cost for a
+# c7i.xlarge (Intel Xeon 7i, 4 vCPU / 8 GB) which is a common backing type.
+DEFAULT_MANAGED_HOURLY_RATE = 0.178  # on-demand us-east-1
+
+
+def estimate_costs(managed_results, standard_results,
+                   serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
+                   serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
+                   managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE):
+    """Return a dict with cost estimates for both execution modes.
+
+    Serverless cost  = sum(duration_sec * memory_gb) * gb_sec_rate + n * req_rate
+    Managed cost     = sum(duration_sec) * (hourly_rate / 3600)
+                       (amortised share of the provisioned instance)
+    """
+    def _lambda_cost(results):
+        total_gb_sec = 0.0
+        for r in results:
+            dur_sec = r["timing_ms"].get("total", 0) / 1000.0
+            mem_gb = r.get("lambda_memory_mb", 4096) / 1024.0
+            total_gb_sec += dur_sec * mem_gb
+        return total_gb_sec
+
+    # Serverless
+    s_gb_sec = _lambda_cost(standard_results)
+    s_compute = s_gb_sec * serverless_gb_sec_rate
+    s_requests = len(standard_results) * serverless_req_rate
+    s_total = s_compute + s_requests
+
+    # Managed — cost is the fraction of the provisioned hour actually used
+    m_total_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in managed_results)
+    m_total = m_total_sec * (managed_hourly_rate / 3600.0)
+
+    per_image_s = s_total / max(len(standard_results), 1)
+    per_image_m = m_total / max(len(managed_results), 1)
+
+    # 24-hour projection: if each image takes avg_total ms on average,
+    # how many images can be processed in 24h and at what cost?
+    avg_m_sec = (sum(r["timing_ms"].get("total", 0) for r in managed_results)
+                 / max(len(managed_results), 1)) / 1000.0
+    avg_s_sec = (sum(r["timing_ms"].get("total", 0) for r in standard_results)
+                 / max(len(standard_results), 1)) / 1000.0
+    secs_24h = 86400
+    imgs_24h_m = int(secs_24h / avg_m_sec) if avg_m_sec > 0 else 0
+    imgs_24h_s = int(secs_24h / avg_s_sec) if avg_s_sec > 0 else 0
+    cost_24h_m = imgs_24h_m * per_image_m
+    cost_24h_s = imgs_24h_s * per_image_s
+
+    return {
+        "serverless_compute_cost": s_compute,
+        "serverless_request_cost": s_requests,
+        "serverless_total": s_total,
+        "serverless_gb_seconds": s_gb_sec,
+        "managed_total": m_total,
+        "managed_compute_seconds": m_total_sec,
+        "per_image_serverless": per_image_s,
+        "per_image_managed": per_image_m,
+        "savings_pct": round((1 - m_total / s_total) * 100, 1) if s_total > 0 else 0,
+        "imgs_24h_managed": imgs_24h_m,
+        "imgs_24h_serverless": imgs_24h_s,
+        "cost_24h_managed": cost_24h_m,
+        "cost_24h_serverless": cost_24h_s,
+        "savings_24h_pct": round((1 - cost_24h_m / cost_24h_s) * 100, 1) if cost_24h_s > 0 else 0,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -237,11 +308,20 @@ def run_benchmark(args):
                 except TimeoutError:
                     print(f"  {label}: TIMEOUT")
 
+    # Cost estimation
+    cost = estimate_costs(
+        managed_results, standard_results,
+        serverless_gb_sec_rate=args.serverless_gb_second_rate,
+        serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
+        managed_hourly_rate=args.managed_hourly_rate,
+    )
+
     print_results(
         managed_results, standard_results,
         batch_size=batch_size,
         managed_wall_times=managed_wall_times,
         standard_wall_times=standard_wall_times,
+        cost=cost,
     )
 
     generate_html_report(
@@ -251,6 +331,7 @@ def run_benchmark(args):
         managed_wall_times=managed_wall_times,
         standard_wall_times=standard_wall_times,
         report_path=args.report,
+        cost=cost,
     )
 
 
@@ -259,7 +340,8 @@ def run_benchmark(args):
 # ---------------------------------------------------------------------------
 
 def print_results(managed, standard, batch_size=1,
-                  managed_wall_times=None, standard_wall_times=None):
+                  managed_wall_times=None, standard_wall_times=None,
+                  cost=None):
     """Print formatted comparison table."""
     if not managed or not standard:
         print("\nInsufficient results for comparison.")
@@ -267,6 +349,7 @@ def print_results(managed, standard, batch_size=1,
 
     managed_wall_times = managed_wall_times or []
     standard_wall_times = standard_wall_times or []
+    cost = cost or {}
 
     def avg(results, key):
         vals = [r["timing_ms"].get(key, 0) for r in results]
@@ -337,6 +420,25 @@ def print_results(managed, standard, batch_size=1,
 
     print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
 
+    # --- Compute cost comparison ---
+    if cost:
+        print(f"\n  Estimated Compute Cost (USD):")
+        print(f"  {'Metric':<35} {'Managed':>14} {'Standard':>14} {'Savings':>10}")
+        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
+        print(f"  {'Total cost':<35} ${cost['managed_total']:>13.6f} ${cost['serverless_total']:>13.6f} {cost['savings_pct']:>8.1f}%")
+        print(f"  {'Cost per image':<35} ${cost['per_image_managed']:>13.8f} ${cost['per_image_serverless']:>13.8f}")
+        print(f"  {'GB-seconds (serverless)':<35} {'—':>14} {cost['serverless_gb_seconds']:>14.2f}")
+        print(f"  {'Compute seconds (managed)':<35} {cost['managed_compute_seconds']:>14.2f} {'—':>14}")
+        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
+        print(f"\n  24-Hour Continuous Processing Projection:")
+        print(f"  {'Metric':<35} {'Managed':>14} {'Standard':>14} {'Savings':>10}")
+        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
+        print(f"  {'Images processed in 24h':<35} {cost['imgs_24h_managed']:>14,} {cost['imgs_24h_serverless']:>14,}")
+        print(f"  {'Projected 24h cost':<35} ${cost['cost_24h_managed']:>13.4f} ${cost['cost_24h_serverless']:>13.4f} {cost['savings_24h_pct']:>8.1f}%")
+        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
+        print(f"  Note: Managed cost is amortised from provisioned instance hourly rate.")
+        print(f"  Serverless cost = GB-second charge + request charge.")
+
     # Top prediction from first managed result
     preds = managed[0].get("top5_predictions")
     if preds:
@@ -352,13 +454,14 @@ def print_results(managed, standard, batch_size=1,
 
 def generate_html_report(managed, standard, batch_size=1, iterations=5,
                          managed_wall_times=None, standard_wall_times=None,
-                         report_path="benchmark_report.html"):
+                         report_path="benchmark_report.html", cost=None):
     """Generate a comprehensive HTML report with Chart.js graphs."""
     if not managed or not standard:
         return
 
     managed_wall_times = managed_wall_times or []
     standard_wall_times = standard_wall_times or []
+    cost = cost or {}
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     iters = managed[0].get("inference_iterations", "?")
 
@@ -520,6 +623,27 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
   </div>
 </div>
 
+<!-- Cost Estimation Cards -->
+{"" if not cost else f'''
+<div class="grid">
+  <div class="card">
+    <h3>Managed Instance Cost</h3>
+    <div class="value">${cost["managed_total"]:.6f}</div>
+    <div class="sub">${cost["per_image_managed"]:.8f} per image &middot; {cost["managed_compute_seconds"]:.1f}s compute</div>
+  </div>
+  <div class="card">
+    <h3>Serverless Cost</h3>
+    <div class="value">${cost["serverless_total"]:.6f}</div>
+    <div class="sub">${cost["per_image_serverless"]:.8f} per image &middot; {cost["serverless_gb_seconds"]:.1f} GB-sec</div>
+  </div>
+  <div class="card">
+    <h3>Cost Savings (Managed)</h3>
+    <div class="value {"speedup" if cost["savings_pct"] > 0 else ""}">{cost["savings_pct"]}%</div>
+    <div class="sub">Managed vs Serverless &mdash; {"managed is cheaper" if cost["savings_pct"] > 0 else "serverless is cheaper"}</div>
+  </div>
+</div>
+'''}
+
 <!-- Key Insights -->
 <div class="insight">
   <h3>Key Insights</h3>
@@ -529,6 +653,8 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
     <li>Across all {len(managed)} managed invocations, total Lambda compute time was <strong>{round(m_total_sum/1000, 1)}s</strong> vs <strong>{round(s_total_sum/1000, 1)}s</strong> for standard.</li>
     <li>Each invocation ran <strong>{iters} inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
     <li>Wall-clock processing of all {batch_size} images per iteration averaged <strong>{round(m_wall_total / max(len(managed_wall_times),1), 1)}s</strong> (managed) vs <strong>{round(s_wall_total / max(len(standard_wall_times),1), 1)}s</strong> (standard).</li>
+    {f'<li>Estimated compute cost: <strong>${cost["managed_total"]:.6f}</strong> (managed) vs <strong>${cost["serverless_total"]:.6f}</strong> (serverless) — <strong>{cost["savings_pct"]}% savings</strong> with managed instances.</li>' if cost else ''}
+    {f'<li>24-hour projection: <strong>{cost["imgs_24h_managed"]:,}</strong> images (managed) vs <strong>{cost["imgs_24h_serverless"]:,}</strong> (serverless) — <strong>${cost["cost_24h_managed"]:.4f}</strong> vs <strong>${cost["cost_24h_serverless"]:.4f}</strong> ({cost["savings_24h_pct"]}% savings).</li>' if cost else ''}
   </ul>
 </div>
 
@@ -611,6 +737,40 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
   </table>
 </div>
 
+<!-- Cost Comparison Table -->
+{"" if not cost else f'''
+<div class="chart-card">
+  <h2>Estimated Compute Cost Comparison (USD)</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Managed cost is amortised from provisioned instance hourly rate. Serverless cost = GB-second charge + request charge.</p>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
+    <tbody>
+      <tr><td>Total compute cost</td><td>${cost["managed_total"]:.6f}</td><td>${cost["serverless_total"]:.6f}</td></tr>
+      <tr><td>Cost per image</td><td>${cost["per_image_managed"]:.8f}</td><td>${cost["per_image_serverless"]:.8f}</td></tr>
+      <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>{cost["serverless_gb_seconds"]:.2f}</td></tr>
+      <tr><td>Compute seconds</td><td>{cost["managed_compute_seconds"]:.2f}</td><td>&mdash;</td></tr>
+      <tr><td>Serverless compute charge</td><td>&mdash;</td><td>${cost["serverless_compute_cost"]:.6f}</td></tr>
+      <tr><td>Serverless request charge</td><td>&mdash;</td><td>${cost["serverless_request_cost"]:.6f}</td></tr>
+      <tr style="font-weight:600;"><td>Savings (managed vs serverless)</td><td colspan="2" class="speedup">{cost["savings_pct"]}%</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="chart-card">
+  <h2>24-Hour Continuous Processing Projection</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected throughput and cost if processing images continuously for 24 hours based on observed per-image averages.</p>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
+    <tbody>
+      <tr><td>Images in 24 hours</td><td>{cost["imgs_24h_managed"]:,}</td><td>{cost["imgs_24h_serverless"]:,}</td></tr>
+      <tr><td>Projected 24h cost</td><td>${cost["cost_24h_managed"]:.4f}</td><td>${cost["cost_24h_serverless"]:.4f}</td></tr>
+      <tr><td>Cost per image</td><td>${cost["per_image_managed"]:.8f}</td><td>${cost["per_image_serverless"]:.8f}</td></tr>
+      <tr style="font-weight:600;"><td>24h savings (managed vs serverless)</td><td colspan="2" class="speedup">{cost["savings_24h_pct"]}%</td></tr>
+    </tbody>
+  </table>
+</div>
+'''}
+
 <!-- Top Predictions -->
 {"" if not top_preds_sorted else f'''
 <div class="chart-card">
@@ -651,13 +811,14 @@ new Chart(document.getElementById('chartAvg'), {{
 }});
 
 // Chart 2: Speedup horizontal bar
+const speedups = {json.dumps(speedups)};
 new Chart(document.getElementById('chartSpeedup'), {{
   type: 'bar',
   data: {{
     labels: {json.dumps(speedup_labels)},
     datasets: [{{
       label: 'Speedup (x)',
-      data: {json.dumps(speedups)},
+      data: speedups,
       backgroundColor: speedups.map(v => v >= 1 ? 'rgba(40, 167, 69, 0.7)' : 'rgba(220, 53, 69, 0.7)'),
       borderColor: speedups.map(v => v >= 1 ? '#28A745' : '#DC3545'),
       borderWidth: 1
@@ -775,6 +936,14 @@ def main():
     parser.add_argument(
         "--report", default="benchmark_report.html",
         help="Path for the HTML report (default: benchmark_report.html)",
+    )
+    parser.add_argument(
+        "--managed-hourly-rate", type=float, default=DEFAULT_MANAGED_HOURLY_RATE,
+        help=f"Managed instance hourly cost in USD (default: {DEFAULT_MANAGED_HOURLY_RATE})",
+    )
+    parser.add_argument(
+        "--serverless-gb-second-rate", type=float, default=DEFAULT_SERVERLESS_GB_SECOND_RATE,
+        help=f"Serverless Lambda per-GB-second rate in USD (default: {DEFAULT_SERVERLESS_GB_SECOND_RATE})",
     )
     args = parser.parse_args()
 

@@ -35,6 +35,46 @@ Both functions share the same container image, S3 buckets, and handler code. The
 └──────────────────┘
 ```
 
+## Background
+
+### AWS Lambda: Serverless vs Managed Instances
+
+AWS Lambda traditionally runs functions on shared, ephemeral infrastructure that AWS manages entirely — this is the **serverless** model. You upload code, AWS allocates compute on demand, and you pay only for the milliseconds your function executes. The underlying hardware is opaque: you have no control over CPU generation, cache topology, or instruction set extensions available to your workload.
+
+In late 2024, AWS introduced **Lambda Managed Instances**, which allow a Lambda function to run on a **dedicated EC2 instance** that you specify. The Lambda programming model stays the same (S3 triggers, event-driven invocations, automatic scaling within the instance), but the compute substrate is now a known, persistent machine. Key differences:
+
+| Aspect | Standard Serverless | Managed Instance |
+|---|---|---|
+| **Compute** | Shared fleet, hardware chosen by AWS | Dedicated EC2 instance you select (e.g., c7i.xlarge) |
+| **CPU control** | None — may land on any generation | Full — specific instance family guarantees CPU features |
+| **Pricing** | Per-GB-second + per-request | Provisioned EC2 hourly rate (flat, regardless of idle time) |
+| **Cold start** | Fast (~100-500 ms) but variable | Slower initial provision (EC2 launch), then consistently warm |
+| **Concurrency** | Up to thousands of parallel executions | Bounded by instance vCPUs/memory |
+| **Best for** | Bursty, low-compute, high-fanout workloads | Sustained compute-heavy workloads needing specific hardware (AI/ML inference, HPC, crypto) |
+
+Managed instances are ideal when your workload benefits from specific hardware features — like Intel AMX — that standard serverless infrastructure may or may not provide.
+
+### Intel Xeon Scalable Processors (7i / Sapphire Rapids)
+
+The **Intel Xeon 7i** series (codenamed Sapphire Rapids, available on AWS as the `c7i` instance family) is Intel's 4th Generation Xeon Scalable processor. For AI/ML inference workloads, the key differentiator is **Intel AMX (Advanced Matrix Extensions)**:
+
+- **AMX** introduces dedicated matrix-multiply hardware (the Tile Matrix Multiply unit, or TMUL) directly on the CPU die. For INT8 and BF16 matrix operations, AMX delivers up to **8x higher throughput** per core compared to the previous generation's AVX-512 VNNI instructions.
+- **Why it matters for this benchmark:** Neural network inference is dominated by matrix multiplications (convolutions are implemented as GEMMs). MobileNet V2's forward pass through OpenCV DNN uses these operations heavily. When running on a Xeon 7i managed instance, OpenCV's DNN backend automatically leverages AMX-accelerated paths, producing measurably faster inference with zero code changes.
+- **No GPU required:** AMX delivers GPU-class inference acceleration on CPUs, eliminating the need for GPU instances (p3, g4, g5) for many real-time inference workloads — at a fraction of the cost.
+
+The `c7i.xlarge` instance used in this benchmark provides 4 vCPUs and 8 GB memory with AMX support. The standard serverless Lambda runs on AWS's shared fleet, which typically uses older-generation Xeon processors without AMX. This hardware gap is what the benchmark quantifies.
+
+### Why This Comparison Matters
+
+By running the exact same container image and handler code on both compute substrates, this benchmark isolates the **hardware acceleration benefit** from all other variables. The only difference is the CPU executing the inference:
+
+- Same Docker image (MobileNet V2 ONNX + OpenCV 4.x)
+- Same Lambda memory allocation (4096 MB)
+- Same S3 input/output flow
+- Same Python handler code with identical preprocessing
+
+This makes the speedup and cost savings directly attributable to the Intel Xeon 7i's AMX hardware.
+
 ## Prerequisites
 
 - **AWS CLI** configured with credentials (`aws configure`)
@@ -179,7 +219,7 @@ Key outputs:
 
 ### Batch Mode (recommended — 500 images)
 
-Uploads all images from `./images/` per iteration, triggering 100+ concurrent Lambda invocations:
+Uploads all images from `./images/` per iteration, triggering 500+ concurrent Lambda invocations:
 
 ```bash
 python benchmark.py \
@@ -226,6 +266,66 @@ python benchmark.py \
 > **Tip:** Use `--warmup` on first runs. Managed instances need time to provision the underlying EC2 instance on the first invocation. Use `--timeout 180` or higher for batch runs.
 
 ## Step 6: Interpret the Results
+
+### How Metrics Are Measured
+
+Every metric in the benchmark report originates from one of two measurement layers: **per-image Lambda timing** (measured inside the Lambda handler via `time.perf_counter()`) and **client-side wall-clock timing** (measured by `benchmark.py` from the machine running the script).
+
+#### Per-Image Lambda Timing (handler.py)
+
+Each Lambda invocation processes one image through a timed pipeline. Every phase is bracketed by `time.perf_counter()` calls (microsecond-precision monotonic clock) inside the Lambda handler:
+
+| Phase | What Is Timed | How It's Measured |
+|---|---|---|
+| **Download** | S3 `download_file()` of the input image to `/tmp` | `time.perf_counter()` around `s3.download_file()` |
+| **Model Load** | Loading the MobileNet V2 ONNX model via `cv2.dnn.readNetFromONNX()` | `time.perf_counter()` around `_load_model()`. The model is cached in a global after the first call, so warm invocations report ~0 ms |
+| **Preprocess** | Reading the image with OpenCV, resizing to 224x224, BGR→RGB conversion, ImageNet mean/std normalization, and reshaping to NCHW float32 blob | `time.perf_counter()` around `_preprocess()` |
+| **Inference (per-iteration)** | A single `net.setInput()` + `net.forward()` pass through MobileNet V2 | Each of the N iterations (default 10, controlled by `inference_iterations` Terraform variable) is individually timed. This is where Intel AMX hardware acceleration on the Xeon 7i produces the largest speedup |
+| **Inference (total)** | Sum of all N individual iteration times | `sum(iteration_times_ms)` |
+| **Inference (avg/iter)** | Arithmetic mean of the N iteration times | `total_inference_ms / N` |
+| **Upload** | S3 `upload_file()` of the result JSON | `time.perf_counter()` around `s3.upload_file()`. Currently reported as 0 because the total is computed before upload; upload time is tracked separately |
+| **Total** | Sum of Download + Model Load + Preprocess + Inference (total) | `download_ms + model_load_ms + preprocess_ms + total_inference_ms` |
+
+Each Lambda writes its timing results as a JSON file to the S3 output bucket. The benchmark script collects all of these JSONs and aggregates them.
+
+#### Aggregate Metrics (benchmark.py)
+
+The benchmark script runs multiple iterations (default 5), each uploading all images to both `managed/` and `standard/` S3 prefixes. Results are aggregated as follows:
+
+| Metric | How It's Computed |
+|---|---|
+| **Per-Image Averages** | Arithmetic mean of each timing field across all collected result JSONs (e.g., 2540 managed results → average of 2540 `inference_avg_per_iteration` values) |
+| **Speedup** | `Standard_avg / Managed_avg` for each metric. Values > 1.0x mean managed is faster |
+| **Wall-Clock Time Per Iteration** | Measured client-side with `time.time()` — the elapsed time from when result collection starts (after uploads) to when the last S3 result JSON is received for that iteration. This reflects real-world end-to-end throughput including Lambda scheduling, execution, and S3 propagation |
+| **Wall-Clock Total** | Sum of all per-iteration wall-clock times |
+| **Sum of Lambda Processing** | Sum of all per-image `total` values across every invocation (pure compute time inside Lambda, no client overhead) |
+| **Sum of Inference Time** | Sum of all per-image `inference_total` values across every invocation |
+| **Per-Image Total Time Distribution** | Every individual image's `total` time plotted as a scatter chart, sorted by value, showing the spread and outliers |
+
+#### Cost Estimation (benchmark.py)
+
+Cost estimates are derived from the measured timing data and published AWS pricing rates:
+
+| Cost Metric | Formula |
+|---|---|
+| **Serverless compute cost** | `sum(duration_sec × memory_GB)` for all standard invocations × `$0.0000166667/GB-sec` (us-east-1 x86 rate) |
+| **Serverless request cost** | `number_of_invocations × $0.0000002` ($0.20 per 1M requests) |
+| **Serverless total** | Compute cost + Request cost |
+| **Managed instance cost** | `sum(duration_sec)` for all managed invocations × `($0.178/hr ÷ 3600)` — amortized fraction of the provisioned c7i.xlarge on-demand hourly rate (us-east-1) |
+| **Cost per image** | Total cost ÷ number of images processed |
+| **Savings %** | `(1 − managed_total / serverless_total) × 100` |
+| **24-hour projection** | `86400 / avg_per_image_seconds` = images processable in 24h; multiplied by per-image cost for projected daily cost |
+
+> **Note:** Cost rates can be overridden with `--managed-hourly-rate` and `--serverless-gb-second-rate` CLI flags. The managed cost model assumes full utilization of the provisioned instance (no idle cost included). Real-world costs depend on provisioned capacity and actual utilization patterns.
+
+#### Warmup Handling
+
+When `--warmup` is passed, the benchmark script uploads a single test image to each Lambda before starting timed iterations. This absorbs:
+- **Cold start latency** — the Lambda runtime initialization overhead
+- **EC2 provisioning time** — for managed instances, the first invocation may need to provision the underlying Intel Xeon 7i EC2 instance
+- **Model loading** — the ONNX model is loaded on first invocation and cached globally for subsequent warm calls
+
+Warmup results are excluded from all timing aggregations and cost calculations.
 
 The benchmark prints a comparison table like:
 

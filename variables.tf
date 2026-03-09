@@ -178,6 +178,12 @@ variable "s3_force_destroy" {
   default     = false
 }
 
+variable "create_s3_notification" {
+  description = "Whether to create the S3 bucket notification trigger. Set to false when the caller manages notifications externally (e.g. combined multi-function notifications)."
+  type        = bool
+  default     = true
+}
+
 variable "s3_trigger_prefix" {
   description = "S3 key prefix filter for the Lambda trigger (e.g. 'uploads/'). Empty = all prefixes."
   type        = string
