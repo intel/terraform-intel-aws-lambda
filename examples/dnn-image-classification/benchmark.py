@@ -248,6 +248,137 @@ def estimate_costs(managed_results, standard_results,
     }
 
 
+def compute_breakeven(managed_results, standard_results,
+                      managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE,
+                      serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
+                      serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
+                      managed_req_rate=DEFAULT_MANAGED_REQUEST_RATE,
+                      mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
+    """Compute break-even throughput where managed becomes cheaper than serverless.
+
+    Managed: fixed hourly (EC2 * 1.15) + per-request.
+    Serverless: per-GB-second duration + per-request.
+    Break-even N = hourly_fixed / (serverless_per_image - managed_per_request).
+    """
+    avg_s_sec = (sum(r["timing_ms"].get("total", 0) for r in standard_results)
+                 / max(len(standard_results), 1)) / 1000.0
+    mem_gb = (standard_results[0].get("lambda_memory_mb", 4096) / 1024.0
+              if standard_results else 4.0)
+
+    managed_fixed_hourly = managed_hourly_rate * (1 + mgmt_fee_pct)
+    serverless_per_image = avg_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
+    denominator = serverless_per_image - managed_req_rate
+    breakeven = int(managed_fixed_hourly / denominator) if denominator > 0 else 0
+
+    # Cost curve data points
+    max_n = max(breakeven * 3, 5000)
+    step = max(max_n // 50, 100)
+    points = []
+    for n in range(0, max_n + step, step):
+        m_cost = managed_fixed_hourly + n * managed_req_rate
+        s_cost = n * serverless_per_image
+        points.append({"n": n, "managed": round(m_cost, 6), "serverless": round(s_cost, 6)})
+
+    return {
+        "breakeven_images_per_hour": breakeven,
+        "managed_fixed_hourly": round(managed_fixed_hourly, 6),
+        "serverless_per_image": serverless_per_image,
+        "curve_points": points,
+    }
+
+
+def fetch_instance_comparison(managed_results, standard_results, region="us-east-1",
+                              serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
+                              serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
+                              managed_req_rate=DEFAULT_MANAGED_REQUEST_RATE,
+                              mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
+    """Query pricing for c7i instance sizes and project per-image costs.
+
+    Uses measured managed-instance timing as performance baseline.
+    Actual performance on larger instances may differ.
+    """
+    instance_specs = [
+        ("c7i.xlarge", 4, 8),
+        ("c7i.2xlarge", 8, 16),
+        ("c7i.4xlarge", 16, 32),
+    ]
+    avg_m_sec = (sum(r["timing_ms"].get("total", 0) for r in managed_results)
+                 / max(len(managed_results), 1)) / 1000.0
+    avg_s_sec = (sum(r["timing_ms"].get("total", 0) for r in standard_results)
+                 / max(len(standard_results), 1)) / 1000.0
+    mem_gb = (managed_results[0].get("lambda_memory_mb", 4096) / 1024.0
+              if managed_results else 4.0)
+    s_per_image = avg_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
+
+    region_map = {
+        "us-east-1": "US East (N. Virginia)",
+        "us-east-2": "US East (Ohio)",
+        "us-west-1": "US West (N. California)",
+        "us-west-2": "US West (Oregon)",
+        "eu-west-1": "EU (Ireland)",
+        "eu-west-2": "EU (London)",
+        "eu-central-1": "EU (Frankfurt)",
+        "ap-south-1": "Asia Pacific (Mumbai)",
+        "ap-southeast-1": "Asia Pacific (Singapore)",
+        "ap-southeast-2": "Asia Pacific (Sydney)",
+        "ap-northeast-1": "Asia Pacific (Tokyo)",
+    }
+    location = region_map.get(region)
+    if not location:
+        return None
+
+    pricing_client = boto3.client("pricing", region_name="us-east-1")
+    results = []
+
+    for itype, vcpus, mem in instance_specs:
+        try:
+            resp = pricing_client.get_products(
+                ServiceCode="AmazonEC2",
+                Filters=[
+                    {"Type": "TERM_MATCH", "Field": "location", "Value": location},
+                    {"Type": "TERM_MATCH", "Field": "instanceType", "Value": itype},
+                    {"Type": "TERM_MATCH", "Field": "operatingSystem", "Value": "Linux"},
+                    {"Type": "TERM_MATCH", "Field": "tenancy", "Value": "Shared"},
+                    {"Type": "TERM_MATCH", "Field": "preInstalledSw", "Value": "NA"},
+                    {"Type": "TERM_MATCH", "Field": "capacitystatus", "Value": "Used"},
+                ],
+                MaxResults=10,
+            )
+            hourly = None
+            for item in resp.get("PriceList", []):
+                product = json.loads(item) if isinstance(item, str) else item
+                terms = product.get("terms", {}).get("OnDemand", {})
+                for term in terms.values():
+                    for dim in term.get("priceDimensions", {}).values():
+                        price = float(dim["pricePerUnit"]["USD"])
+                        if price > 0:
+                            hourly = price
+                            break
+                    if hourly:
+                        break
+                if hourly:
+                    break
+
+            if hourly:
+                inst_cost = avg_m_sec * (hourly / 3600.0)
+                mgmt = inst_cost * mgmt_fee_pct
+                per_image = inst_cost + mgmt + managed_req_rate
+                hourly_with_fee = hourly * (1 + mgmt_fee_pct)
+                denom = s_per_image - managed_req_rate
+                be = int(hourly_with_fee / denom) if denom > 0 else 0
+                results.append({
+                    "instance_type": itype, "vcpus": vcpus, "memory_gb": mem,
+                    "hourly_rate": hourly,
+                    "hourly_with_fee": round(hourly_with_fee, 4),
+                    "per_image_cost": per_image,
+                    "breakeven_images_per_hour": be,
+                })
+        except Exception as exc:
+            print(f"  [instance-comparison] {itype} lookup failed: {exc}")
+
+    return results if results else None
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -470,12 +601,33 @@ def run_benchmark(args):
     )
     cost["pricing_source"] = pricing_source
 
+    # Break-even analysis
+    breakeven = compute_breakeven(
+        managed_results, standard_results,
+        managed_hourly_rate=hourly_rate,
+        serverless_gb_sec_rate=gb_sec_rate,
+        serverless_req_rate=req_rate,
+    )
+
+    # Instance size comparison
+    instance_comparison = None
+    if not args.no_live_pricing:
+        region = s3.meta.region_name or "us-east-1"
+        print("\nFetching instance size comparison pricing...")
+        instance_comparison = fetch_instance_comparison(
+            managed_results, standard_results, region=region,
+            serverless_gb_sec_rate=gb_sec_rate,
+            serverless_req_rate=req_rate,
+        )
+
     print_results(
         managed_results, standard_results,
         batch_size=batch_size,
         managed_wall_times=managed_wall_times,
         standard_wall_times=standard_wall_times,
         cost=cost,
+        breakeven=breakeven,
+        instance_comparison=instance_comparison,
     )
 
     generate_html_report(
@@ -486,6 +638,8 @@ def run_benchmark(args):
         standard_wall_times=standard_wall_times,
         report_path=args.report,
         cost=cost,
+        breakeven=breakeven,
+        instance_comparison=instance_comparison,
     )
 
 
@@ -495,7 +649,7 @@ def run_benchmark(args):
 
 def print_results(managed, standard, batch_size=1,
                   managed_wall_times=None, standard_wall_times=None,
-                  cost=None):
+                  cost=None, breakeven=None, instance_comparison=None):
     """Print formatted comparison table."""
     if not managed or not standard:
         print("\nInsufficient results for comparison.")
@@ -597,6 +751,31 @@ def print_results(managed, standard, batch_size=1,
         print(f"  Note: Managed cost = EC2 instance (amortised) + 15% management fee + request charge.")
         print(f"  Serverless cost = GB-second duration charge + request charge.")
 
+    # --- Break-even analysis ---
+    if breakeven:
+        be = breakeven["breakeven_images_per_hour"]
+        print(f"\n  Break-Even Analysis:")
+        print(f"  {'-' * 75}")
+        print(f"  Managed instance fixed hourly cost (EC2 + 15%): ${breakeven['managed_fixed_hourly']:.4f}")
+        print(f"  Serverless cost per image:                      ${breakeven['serverless_per_image']:.10f}")
+        print(f"  Break-even throughput: {be:,} images/hour")
+        print(f"  Below {be:,} img/hr → serverless is cheaper")
+        print(f"  Above {be:,} img/hr → managed is cheaper")
+        print(f"  {'-' * 75}")
+
+    # --- Instance size comparison ---
+    if instance_comparison:
+        s_per_image = cost.get("per_image_serverless", 0) if cost else 0
+        print(f"\n  Instance Size Cost Comparison (projected):")
+        print(f"  {'Instance':<16} {'vCPUs':>6} {'RAM (GB)':>9} {'$/hr':>10} {'$/hr+15%':>10} {'$/image':>14} {'Break-Even':>14}")
+        print(f"  {'-' * 16} {'-' * 6} {'-' * 9} {'-' * 10} {'-' * 10} {'-' * 14} {'-' * 14}")
+        for ic in instance_comparison:
+            print(f"  {ic['instance_type']:<16} {ic['vcpus']:>6} {ic['memory_gb']:>9} ${ic['hourly_rate']:>9.4f} ${ic['hourly_with_fee']:>9.4f} ${ic['per_image_cost']:>13.10f} {ic['breakeven_images_per_hour']:>10,} /hr")
+        print(f"  {'Serverless':<16} {'—':>6} {'—':>9} {'—':>10} {'—':>10} ${s_per_image:>13.10f} {'—':>14}")
+        print(f"  {'-' * 16} {'-' * 6} {'-' * 9} {'-' * 10} {'-' * 10} {'-' * 14} {'-' * 14}")
+        print(f"  Note: Per-image costs assume same processing time as measured on the deployed instance.")
+        print(f"  Larger instances may process faster, reducing actual per-image cost.")
+
     # Top prediction from first managed result
     preds = managed[0].get("top5_predictions")
     if preds:
@@ -612,7 +791,8 @@ def print_results(managed, standard, batch_size=1,
 
 def generate_html_report(managed, standard, batch_size=1, iterations=5,
                          managed_wall_times=None, standard_wall_times=None,
-                         report_path="benchmark_report.html", cost=None):
+                         report_path="benchmark_report.html", cost=None,
+                         breakeven=None, instance_comparison=None):
     """Generate a comprehensive HTML report with Chart.js graphs."""
     if not managed or not standard:
         return
@@ -690,6 +870,25 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
 
     def _safe_speedup(a, b):
         return round(b / a, 2) if a > 0 else 0
+
+    # Pre-compute instance comparison HTML rows (avoids nested f-string issues)
+    ic_rows_html = ""
+    if instance_comparison:
+        for ic in instance_comparison:
+            ic_rows_html += (
+                f'<tr><td><strong>{ic["instance_type"]}</strong></td>'
+                f'<td>{ic["vcpus"]}</td><td>{ic["memory_gb"]}</td>'
+                f'<td>${ic["hourly_rate"]:.4f}</td>'
+                f'<td>${ic["hourly_with_fee"]:.4f}</td>'
+                f'<td>${ic["per_image_cost"]:.10f}</td>'
+                f'<td>{ic["breakeven_images_per_hour"]:,}</td></tr>\n      '
+            )
+        s_per_img = cost.get("per_image_serverless", 0) if cost else 0
+        ic_rows_html += (
+            f'<tr style="background:var(--bg);"><td><strong>Serverless</strong></td>'
+            f'<td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td>'
+            f'<td>${s_per_img:.10f}</td><td>&mdash;</td></tr>'
+        )
 
     report_html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -932,6 +1131,44 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
 </div>
 '''}
 
+{"" if not breakeven else f'''
+<!-- Break-Even Analysis Chart -->
+<div class="chart-card">
+  <h2>Break-Even Analysis: Managed vs Serverless Cost</h2>
+  <div class="direction">The crossover point where managed instances become cheaper than serverless</div>
+  <div style="background:#E8F5E9;border-left:4px solid #28A745;padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
+    <strong>Break-even throughput: {breakeven["breakeven_images_per_hour"]:,} images/hour</strong><br>
+    <span style="font-size:0.9rem;color:var(--text-muted);">
+      Below this &rarr; serverless is cheaper (pay only for what you use).<br>
+      Above this &rarr; managed is cheaper (fixed EC2 cost is amortised across more images).
+    </span>
+  </div>
+  <div class="chart-wrap"><canvas id="chartBreakeven"></canvas></div>
+  <table style="margin-top:16px;">
+    <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Managed fixed hourly cost (EC2 + 15%)</td><td>${breakeven["managed_fixed_hourly"]:.4f}/hr</td></tr>
+      <tr><td>Serverless cost per image</td><td>${breakeven["serverless_per_image"]:.10f}</td></tr>
+      <tr><td>Break-even throughput</td><td>{breakeven["breakeven_images_per_hour"]:,} images/hour</td></tr>
+    </tbody>
+  </table>
+</div>
+'''}
+
+{"" if not instance_comparison else f'''
+<!-- Instance Size Cost Comparison -->
+<div class="chart-card">
+  <h2>Intel c7i Instance Size Cost Comparison</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected cost-per-image and break-even throughput across c7i instance sizes. Per-image costs assume the same processing time as measured on the deployed instance &mdash; larger instances may process faster, reducing actual per-image cost.</p>
+  <table>
+    <thead><tr><th>Instance Type</th><th>vCPUs</th><th>RAM (GB)</th><th>On-Demand $/hr</th><th>$/hr + 15% Fee</th><th>Cost per Image</th><th>Break-Even (img/hr)</th></tr></thead>
+    <tbody>
+      {ic_rows_html}
+    </tbody>
+  </table>
+</div>
+'''}
+
 <!-- Top Predictions -->
 {"" if not top_preds_sorted else f'''
 <div class="chart-card">
@@ -1058,6 +1295,88 @@ function drawDist(canvasId, data, label, color) {{
 }}
 drawDist('chartDistManaged', {json.dumps(m_totals)}, 'Managed (Intel Xeon 7i)', MANAGED_BG);
 drawDist('chartDistStandard', {json.dumps(s_totals)}, 'Standard (Serverless)', STANDARD_BG);
+
+{"" if not breakeven else f'''
+// Chart: Break-Even Analysis
+(function() {{
+  const canvas = document.getElementById('chartBreakeven');
+  if (!canvas) return;
+  const points = {json.dumps(breakeven["curve_points"])};
+  const labels = points.map(p => p.n);
+  const managedData = points.map(p => p.managed);
+  const serverlessData = points.map(p => p.serverless);
+  const breakEvenN = {breakeven["breakeven_images_per_hour"]};
+
+  new Chart(canvas, {{
+    type: "line",
+    data: {{
+      labels: labels,
+      datasets: [
+        {{
+          label: "Managed (EC2 + 15% fee + requests)",
+          data: managedData,
+          borderColor: MANAGED_COLOR,
+          backgroundColor: "rgba(0,104,181,0.05)",
+          fill: true,
+          tension: 0.1,
+          pointRadius: 0,
+          borderWidth: 2,
+        }},
+        {{
+          label: "Serverless (GB-sec + requests)",
+          data: serverlessData,
+          borderColor: STANDARD_COLOR,
+          backgroundColor: "rgba(108,117,125,0.05)",
+          fill: true,
+          tension: 0.1,
+          pointRadius: 0,
+          borderWidth: 2,
+        }}
+      ]
+    }},
+    options: {{
+      responsive: true,
+      plugins: {{
+        legend: {{ position: "top" }},
+        annotation: {{
+          annotations: {{
+            breakEvenLine: {{
+              type: "line",
+              xMin: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - breakEvenN) < Math.abs(prev - breakEvenN) ? curr : prev)),
+              xMax: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - breakEvenN) < Math.abs(prev - breakEvenN) ? curr : prev)),
+              borderColor: "#DC3545",
+              borderWidth: 2,
+              borderDash: [6, 4],
+              label: {{
+                display: true,
+                content: "Break-even: " + breakEvenN.toLocaleString() + " img/hr",
+                position: "start",
+                backgroundColor: "#DC3545",
+                color: "#fff",
+                font: {{ size: 11 }}
+              }}
+            }}
+          }}
+        }}
+      }},
+      scales: {{
+        x: {{
+          title: {{ display: true, text: "Images per Hour" }},
+          ticks: {{
+            callback: function(val) {{ return labels[val] ? labels[val].toLocaleString() : ""; }},
+            maxTicksLimit: 10
+          }}
+        }},
+        y: {{
+          beginAtZero: true,
+          title: {{ display: true, text: "Cost per Hour (USD)" }},
+          ticks: {{ callback: function(val) {{ return "$" + val.toFixed(4); }} }}
+        }}
+      }}
+    }}
+  }});
+}})();
+'''}
 </script>
 </body>
 </html>"""

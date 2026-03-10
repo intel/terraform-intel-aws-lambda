@@ -64,6 +64,22 @@ The **Intel Xeon 7i** series (codenamed Sapphire Rapids, available on AWS as the
 
 The `c7i.xlarge` instance used in this benchmark provides 4 vCPUs and 8 GB memory with AMX support. The standard serverless Lambda runs on AWS's shared fleet, which typically uses older-generation Xeon processors without AMX. This hardware gap is what the benchmark quantifies.
 
+### Why Use Lambda Managed Instances with Intel EC2
+
+Lambda Managed Instances with Intel-based EC2 instances offer several advantages over standard serverless Lambda:
+
+1. **Multi-concurrency per instance** — Each EC2 instance handles multiple concurrent invocations, unlike standard Lambda where each invocation runs in its own isolated microVM. This means higher throughput per dollar of compute.
+
+2. **Intel hardware accelerators** — Users can select specific Intel-based EC2 instance types (e.g., `c7i` with Intel AMX) to leverage processor-specific accelerators for performance or cost optimization. Standard Lambda provides no control over the underlying CPU generation or instruction set extensions.
+
+3. **EC2 pricing discounts** — Managed instances run on EC2, making them eligible for Savings Plans, Reserved Instances, and Spot pricing — discounts unavailable to standard serverless Lambda.
+
+4. **Hybrid serverless + EC2 model** — Combines Lambda's event-driven programming model (S3 triggers, automatic invocation routing, zero infrastructure management) with EC2's control over instance type, CPU features, and predictable performance. You get serverless simplicity with EC2 flexibility.
+
+5. **Predictable workload cost savings** — For steady, predictable workloads, the EC2 hourly rate + 15% management fee model is significantly cheaper than Lambda's per-invocation + per-GB-second duration billing, which penalizes sustained compute.
+
+6. **No cold starts for steady workloads** — The underlying EC2 instance stays provisioned and warm, eliminating cold-start latency that affects standard Lambda. After initial instance provisioning, subsequent invocations execute immediately on pre-warmed compute.
+
 ### Why This Comparison Matters
 
 By running the exact same container image and handler code on both compute substrates, this benchmark isolates the **hardware acceleration benefit** from all other variables. The only difference is the CPU executing the inference:
@@ -347,6 +363,29 @@ The following rates are fetched (or used as fallback defaults*):
 | **Cost per image** | Total cost ÷ number of images processed |
 | **Savings %** | `(1 − managed_total / serverless_total) × 100` |
 | **24-hour projection** | `86400 / avg_per_image_seconds` = images processable in 24h; multiplied by per-image cost |
+
+#### Break-Even Analysis
+
+The benchmark computes the **break-even throughput** — the number of images per hour at which managed instances become cheaper than serverless Lambda. This answers the key question: *"When should I use managed vs serverless?"*
+
+The math:
+- **Managed cost per hour** = EC2 hourly rate × 1.15 (management fee) + requests. This is a **fixed cost** — you pay it whether the instance processes 1 image or 10,000.
+- **Serverless cost per hour** = images × (duration_sec × memory_GB × GB-second rate + request rate). This scales linearly with throughput.
+- **Break-even** = managed fixed hourly cost ÷ serverless per-image cost
+
+Below the break-even point, serverless is cheaper (you pay only for what you use). Above it, managed is cheaper (the fixed EC2 cost is amortised across enough images). The HTML report includes a line chart showing both cost curves with the crossover point marked.
+
+#### Instance Size Cost Comparison
+
+When live pricing is enabled (the default), the benchmark queries the AWS Pricing API for multiple `c7i` instance sizes (`c7i.xlarge`, `c7i.2xlarge`, `c7i.4xlarge`) and projects cost-per-image and break-even throughput for each. This helps you choose the right instance size for your workload:
+
+| Instance | vCPUs | RAM | Trade-off |
+|---|---|---|---|
+| `c7i.xlarge` | 4 | 8 GB | Lowest hourly cost, best for moderate throughput |
+| `c7i.2xlarge` | 8 | 16 GB | Higher concurrent capacity, potentially faster per-image |
+| `c7i.4xlarge` | 16 | 32 GB | Maximum throughput, highest break-even threshold |
+
+> **Note:** The projected per-image costs assume the same processing time as measured on the deployed instance. Larger instances may process images faster due to more cores and cache, which would reduce actual per-image costs.
 
 To look up pricing for a different instance type:
 
