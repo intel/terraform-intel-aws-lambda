@@ -15,6 +15,7 @@ per-invocation cost for compute-heavy workloads.
 import json
 import logging
 import os
+import subprocess
 import tempfile
 import time
 import urllib.parse
@@ -29,6 +30,34 @@ s3 = boto3.client("s3")
 
 INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "")
 OUTPUT_BUCKET = os.environ.get("OUTPUT_BUCKET", "")
+
+_cpu_model = None
+
+
+def _get_cpu_model():
+    """Return the CPU model name, cached after first call."""
+    global _cpu_model
+    if _cpu_model is not None:
+        return _cpu_model
+    try:
+        output = subprocess.check_output(["lscpu"], text=True)
+        for line in output.splitlines():
+            if line.startswith("Model name:"):
+                _cpu_model = line.split(":", 1)[1].strip()
+                return _cpu_model
+    except Exception:
+        pass
+    # Fallback: parse /proc/cpuinfo
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    _cpu_model = line.split(":", 1)[1].strip()
+                    return _cpu_model
+    except Exception:
+        pass
+    _cpu_model = "unknown"
+    return _cpu_model
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +161,7 @@ def _process_s3_object(bucket: str, key: str) -> dict:
             "download_time_s": round(dl_time, 3),
             "processing_time_s": round(proc_time, 3),
             "upload_time_s": round(ul_time, 3),
+            "cpu_model": _get_cpu_model(),
         }
 
 
