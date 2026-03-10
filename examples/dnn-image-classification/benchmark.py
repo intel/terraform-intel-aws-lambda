@@ -684,6 +684,14 @@ def print_results(managed, standard, batch_size=1,
         print(f"  Batch size: {batch_size} images per iteration")
     iters = managed[0].get("inference_iterations", "?")
     print(f"  Inference iterations per invocation: {iters}")
+
+    model = managed[0].get("model_name", "N/A")
+    m_cpu = managed[0].get("cpu_model", "N/A")
+    s_cpu = standard[0].get("cpu_model", "N/A")
+    print(f"  Model: {model}")
+    print(f"  CPU (managed):  {m_cpu}")
+    print(f"  CPU (standard): {s_cpu}")
+
     print(f"{'=' * w}")
 
     # --- Per-image average metrics ---
@@ -802,6 +810,9 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
     cost = cost or {}
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     iters = managed[0].get("inference_iterations", "?")
+    model = managed[0].get("model_name", "N/A")
+    m_cpu = managed[0].get("cpu_model", "N/A")
+    s_cpu = standard[0].get("cpu_model", "N/A")
 
     def _avg(results, key):
         vals = [r["timing_ms"].get(key, 0) for r in results]
@@ -951,6 +962,7 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
   <div class="container">
     <h1>DNN Image Classification Benchmark</h1>
     <p>Intel Xeon 7i Managed Instance Lambda vs Standard Serverless Lambda &mdash; {html.escape(timestamp)}</p>
+    <p style="opacity:0.75;font-size:0.9rem">DNN Model: {html.escape(str(model))}</p>
   </div>
 </header>
 
@@ -962,6 +974,16 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
     <h3>Images Processed</h3>
     <div class="value">{len(managed) + len(standard)}</div>
     <div class="sub">{len(managed)} managed &middot; {len(standard)} standard &middot; {batch_size} per batch &middot; {iterations} iterations</div>
+  </div>
+  <div class="card">
+    <h3>CPU Model (Managed)</h3>
+    <div class="value" style="font-size:1rem;word-break:break-word">{html.escape(str(m_cpu))}</div>
+    <div class="sub">Reported by Lambda via lscpu</div>
+  </div>
+  <div class="card">
+    <h3>CPU Model (Standard)</h3>
+    <div class="value" style="font-size:1rem;word-break:break-word">{html.escape(str(s_cpu))}</div>
+    <div class="sub">Reported by Lambda via lscpu</div>
   </div>
   <div class="card">
     <h3>Inference Speedup</h3>

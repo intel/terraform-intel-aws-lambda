@@ -15,6 +15,7 @@ matrix multiplication that significantly speeds up DNN inference workloads.
 import json
 import logging
 import os
+import subprocess
 import tempfile
 import time
 import urllib.parse
@@ -35,6 +36,7 @@ INFERENCE_ITERATIONS = int(os.environ.get("INFERENCE_ITERATIONS", "10"))
 
 MODEL_PATH = "/opt/models/mobilenetv2-7.onnx"
 LABELS_PATH = "/opt/models/imagenet_classes.txt"
+MODEL_NAME = "MobileNet V2 (ONNX)"
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp"}
 
@@ -42,6 +44,37 @@ SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp"}
 _net = None
 _labels = None
 _is_cold_start = True
+_cpu_model = None
+
+
+# ---------------------------------------------------------------------------
+# CPU detection
+# ---------------------------------------------------------------------------
+
+def _get_cpu_model():
+    """Return the CPU model name, cached after first call."""
+    global _cpu_model
+    if _cpu_model is not None:
+        return _cpu_model
+    try:
+        output = subprocess.check_output(["lscpu"], text=True)
+        for line in output.splitlines():
+            if line.startswith("Model name:"):
+                _cpu_model = line.split(":", 1)[1].strip()
+                return _cpu_model
+    except Exception:
+        pass
+    # Fallback: parse /proc/cpuinfo
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    _cpu_model = line.split(":", 1)[1].strip()
+                    return _cpu_model
+    except Exception:
+        pass
+    _cpu_model = "unknown"
+    return _cpu_model
 
 
 # ---------------------------------------------------------------------------
@@ -197,6 +230,8 @@ def _process_image(bucket: str, key: str) -> dict:
             "lambda_function_name": os.environ.get(
                 "AWS_LAMBDA_FUNCTION_NAME", ""
             ),
+            "cpu_model": _get_cpu_model(),
+            "model_name": MODEL_NAME,
         }
 
         # 6. Upload results JSON --------------------------------------------
