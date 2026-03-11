@@ -1,6 +1,6 @@
 # ResNet-50 v1.5 INT8 Classification — Intel Xeon 7i Managed Instance vs Standard Lambda
 
-This example deploys **two identical Lambda functions** running ResNet-50 v1.5 INT8 image classification via OpenVINO Runtime, then benchmarks them side by side:
+This example deploys **two identical Lambda functions** running ResNet-50 v1.5 INT8 image classification via OpenVINO Runtime, then benchmarks them side by side*:
 
 | Function | Compute | Key Advantage |
 |---|---|---|
