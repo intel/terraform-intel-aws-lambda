@@ -198,7 +198,7 @@ python benchmark.py \
     --input-bucket $(terraform output -raw input_bucket_name) \
     --output-bucket $(terraform output -raw output_bucket_name) \
     --warmup \
-    --timeout 300
+    --timeout 600
 ```
 
 ### Single Image Mode
