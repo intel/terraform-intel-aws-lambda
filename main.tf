@@ -103,7 +103,7 @@ resource "aws_iam_role_policy" "capacity_provider" {
           "lambda:GetFunctionConfiguration",
           "lambda:UpdateFunctionConfiguration",
         ]
-        Resource = "arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:*"
+        Resource = "arn:aws:lambda:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:function:*"
       },
     ]
   })
@@ -284,7 +284,7 @@ resource "aws_lambda_permission" "allow_s3" {
 resource "aws_vpc_endpoint" "lambda" {
   count               = var.create_s3_buckets ? 1 : 0
   vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${data.aws_region.current.name}.lambda"
+  service_name        = "com.amazonaws.${data.aws_region.current.id}.lambda"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = var.subnet_ids
   security_group_ids  = var.security_group_ids
