@@ -208,18 +208,6 @@ def estimate_costs(managed_results, standard_results,
     per_image_s = s_total / max(len(standard_results), 1)
     per_image_m = m_total / max(len(managed_results), 1)
 
-    # 24-hour projection: if each image takes avg_total ms on average,
-    # how many images can be processed in 24h and at what cost?
-    avg_m_sec = (sum(r["timing_ms"].get("total", 0) for r in managed_results)
-                 / max(len(managed_results), 1)) / 1000.0
-    avg_s_sec = (sum(r["timing_ms"].get("total", 0) for r in standard_results)
-                 / max(len(standard_results), 1)) / 1000.0
-    secs_24h = 86400
-    imgs_24h_m = int(secs_24h / avg_m_sec) if avg_m_sec > 0 else 0
-    imgs_24h_s = int(secs_24h / avg_s_sec) if avg_s_sec > 0 else 0
-    cost_24h_m = imgs_24h_m * per_image_m
-    cost_24h_s = imgs_24h_s * per_image_s
-
     return {
         "serverless_compute_cost": s_compute,
         "serverless_request_cost": s_requests,
@@ -233,11 +221,6 @@ def estimate_costs(managed_results, standard_results,
         "per_image_serverless": per_image_s,
         "per_image_managed": per_image_m,
         "savings_pct": round((1 - m_total / s_total) * 100, 1) if s_total > 0 else 0,
-        "imgs_24h_managed": imgs_24h_m,
-        "imgs_24h_serverless": imgs_24h_s,
-        "cost_24h_managed": cost_24h_m,
-        "cost_24h_serverless": cost_24h_s,
-        "savings_24h_pct": round((1 - cost_24h_m / cost_24h_s) * 100, 1) if cost_24h_s > 0 else 0,
     }
 
 
@@ -265,14 +248,6 @@ def estimate_competitive_costs(intel_results, amd_results,
     ic = _managed_cost(intel_results, intel_hourly)
     ac = _managed_cost(amd_results, amd_hourly)
 
-    avg_i_sec = (sum(r["timing_ms"].get("total", 0) for r in intel_results)
-                 / max(len(intel_results), 1)) / 1000.0
-    avg_a_sec = (sum(r["timing_ms"].get("total", 0) for r in amd_results)
-                 / max(len(amd_results), 1)) / 1000.0
-    secs_24h = 86400
-    imgs_24h_i = int(secs_24h / avg_i_sec) if avg_i_sec > 0 else 0
-    imgs_24h_a = int(secs_24h / avg_a_sec) if avg_a_sec > 0 else 0
-
     return {
         "intel_total": ic["total"],
         "intel_instance_cost": ic["instance_cost"],
@@ -289,11 +264,6 @@ def estimate_competitive_costs(intel_results, amd_results,
         "amd_per_image": ac["per_image"],
         "amd_hourly": amd_hourly,
         "intel_savings_pct": round((1 - ic["total"] / ac["total"]) * 100, 1) if ac["total"] > 0 else 0,
-        "intel_imgs_24h": imgs_24h_i,
-        "amd_imgs_24h": imgs_24h_a,
-        "intel_cost_24h": imgs_24h_i * ic["per_image"],
-        "amd_cost_24h": imgs_24h_a * ac["per_image"],
-        "intel_savings_24h_pct": round((1 - (imgs_24h_i * ic["per_image"]) / max(imgs_24h_a * ac["per_image"], 1e-12)) * 100, 1),
     }
 
 
@@ -848,12 +818,6 @@ def print_results(managed, standard, amd_results=None, batch_size=1,
         print(f"  {'GB-seconds (serverless)':<35} {'—':>14} {cost['serverless_gb_seconds']:>14.2f}")
         print(f"  {'Compute seconds (managed)':<35} {cost['managed_compute_seconds']:>14.2f} {'—':>14}")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
-        print(f"\n  24-Hour Continuous Processing Projection:")
-        print(f"  {'Metric':<35} {'Managed':>14} {'Standard':>14} {'Savings':>10}")
-        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
-        print(f"  {'Images processed in 24h':<35} {cost['imgs_24h_managed']:>14,} {cost['imgs_24h_serverless']:>14,}")
-        print(f"  {'Projected 24h cost':<35} ${cost['cost_24h_managed']:>13.4f} ${cost['cost_24h_serverless']:>13.4f} {cost['savings_24h_pct']:>8.1f}%")
-        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
         print(f"  Note: Managed cost = EC2 instance (amortised) + 15% management fee + request charge.")
         print(f"  Serverless cost = GB-second duration charge + request charge.")
 
@@ -1076,7 +1040,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     comp_cost_cards_html = ""
     comp_cost_insights_html = ""
     comp_cost_table_html = ""
-    comp_cost_24h_html = ""
     if competitive_cost:
         cc = competitive_cost
         comp_cost_cards_html = (
@@ -1102,10 +1065,7 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
             f'<li>Cost per image: Intel <strong>${cc["intel_per_image"]:.8f}</strong> vs AMD '
             f'<strong>${cc["amd_per_image"]:.8f}</strong> &mdash; Intel is '
             f'<strong>{cc["intel_savings_pct"]}%</strong> '
-            f'{"cheaper" if cc["intel_savings_pct"] > 0 else "more expensive"}.</li>\n'
-            f'    <li>24-hour projection: Intel <strong>{cc["intel_imgs_24h"]:,}</strong> images '
-            f'(${cc["intel_cost_24h"]:.4f}) vs AMD <strong>{cc["amd_imgs_24h"]:,}</strong> images '
-            f'(${cc["amd_cost_24h"]:.4f}).</li>'
+            f'{"cheaper" if cc["intel_savings_pct"] > 0 else "more expensive"}.</li>'
         )
         comp_cost_table_html = (
             f'<div class="chart-card">\n'
@@ -1125,20 +1085,7 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
             f'  </table>\n'
             f'</div>\n'
         )
-        comp_cost_24h_html = (
-            f'<div class="chart-card">\n'
-            f'  <h2>Intel vs AMD: 24-Hour Continuous Processing Projection</h2>\n'
-            f'  <table>\n'
-            f'    <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>\n'
-            f'    <tbody>\n'
-            f'      <tr><td>Images in 24 hours</td><td>{cc["intel_imgs_24h"]:,}</td><td>{cc["amd_imgs_24h"]:,}</td></tr>\n'
-            f'      <tr><td>Projected 24h cost</td><td>${cc["intel_cost_24h"]:.4f}</td><td>${cc["amd_cost_24h"]:.4f}</td></tr>\n'
-            f'      <tr><td>Cost per image</td><td>${cc["intel_per_image"]:.8f}</td><td>${cc["amd_per_image"]:.8f}</td></tr>\n'
-            f'      <tr style="font-weight:600;"><td>24h Intel savings vs AMD</td><td colspan="2" class="speedup">{cc["intel_savings_24h_pct"]}%</td></tr>\n'
-            f'    </tbody>\n'
-            f'  </table>\n'
-            f'</div>\n'
-        )
+
 
     # Pre-compute competitive per-image metric rows
     comp_metric_rows_html = ""
@@ -1331,7 +1278,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     <li>Across all {len(managed)} managed invocations, total Lambda compute time was <strong>{round(m_total_sum/1000, 1)}s</strong> vs <strong>{round(s_total_sum/1000, 1)}s</strong> for standard.</li>
     <li>Each invocation ran <strong>{iters} inference iterations</strong> of {model}.</li>
     {f'<li>Estimated compute cost: <strong>${cost["managed_total"]:.6f}</strong> (managed) vs <strong>${cost["serverless_total"]:.6f}</strong> (serverless) — <strong>{cost["savings_pct"]}% savings</strong> with managed instances.</li>' if cost else ''}
-    {f'<li>24-hour projection (single-stream sequential throughput): <strong>{cost["imgs_24h_managed"]:,}</strong> images (managed) vs <strong>{cost["imgs_24h_serverless"]:,}</strong> (serverless) — <strong>${cost["cost_24h_managed"]:.4f}</strong> vs <strong>${cost["cost_24h_serverless"]:.4f}</strong> ({cost["savings_24h_pct"]}% savings). Managed processes {_safe_speedup(_avg(managed, "total"), _avg(standard, "total"))}x more images because each image completes faster.</li>' if cost else ''}
   </ul>
 </div>
 
@@ -1432,20 +1378,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
       <tr><td>Serverless compute charge</td><td>&mdash;</td><td>${cost["serverless_compute_cost"]:.6f}</td></tr>
       <tr><td>Serverless request charge</td><td>&mdash;</td><td>${cost["serverless_request_cost"]:.6f}</td></tr>
       <tr style="font-weight:600;"><td>Savings (managed vs serverless)</td><td colspan="2" class="speedup">{cost["savings_pct"]}%</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<div class="chart-card">
-  <h2>24-Hour Continuous Processing Projection</h2>
-  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected throughput and cost if processing images continuously for 24 hours based on observed per-image averages.</p>
-  <table>
-    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
-    <tbody>
-      <tr><td>Images in 24 hours</td><td>{cost["imgs_24h_managed"]:,}</td><td>{cost["imgs_24h_serverless"]:,}</td></tr>
-      <tr><td>Projected 24h cost</td><td>${cost["cost_24h_managed"]:.4f}</td><td>${cost["cost_24h_serverless"]:.4f}</td></tr>
-      <tr><td>Cost per image</td><td>${cost["per_image_managed"]:.8f}</td><td>${cost["per_image_serverless"]:.8f}</td></tr>
-      <tr style="font-weight:600;"><td>24h savings (managed vs serverless)</td><td colspan="2" class="speedup">{cost["savings_24h_pct"]}%</td></tr>
     </tbody>
   </table>
 </div>
@@ -1596,7 +1528,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
 </div>
 
 {comp_cost_table_html}
-{comp_cost_24h_html}
 '''}
 
 </div><!-- /.container -->

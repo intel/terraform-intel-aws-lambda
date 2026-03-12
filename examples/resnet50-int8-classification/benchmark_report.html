@@ -146,7 +146,6 @@
     <li>Each invocation ran <strong>10 inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
     <li>Wall-clock processing of all 508 images per iteration averaged <strong>542.9s</strong> (managed) vs <strong>5.6s</strong> (standard).</li>
     <li>Estimated compute cost: <strong>$0.115437</strong> (managed) vs <strong>$1.657071</strong> (serverless) — <strong>93.0% savings</strong> with managed instances.</li>
-    <li>24-hour projection: <strong>108,880</strong> images (managed) vs <strong>8,831</strong> (serverless) — <strong>$4.9484</strong> vs <strong>$5.7613</strong> (14.1% savings).</li>
   </ul>
 </div>
 
@@ -287,20 +286,6 @@
   </table>
 </div>
 
-<div class="chart-card">
-  <h2>24-Hour Continuous Processing Projection</h2>
-  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected throughput and cost if processing images continuously for 24 hours based on observed per-image averages.</p>
-  <table>
-    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
-    <tbody>
-      <tr><td>Images in 24 hours</td><td>108,880</td><td>8,831</td></tr>
-      <tr><td>Projected 24h cost</td><td>$4.9484</td><td>$5.7613</td></tr>
-      <tr><td>Cost per image</td><td>$0.00004545</td><td>$0.00065239</td></tr>
-      <tr style="font-weight:600;"><td>24h savings (managed vs serverless)</td><td colspan="2" class="speedup">14.1%</td></tr>
-    </tbody>
-  </table>
-</div>
-
 
 
 <!-- Break-Even Analysis Chart -->
@@ -407,7 +392,6 @@
     <li>End-to-end per-image processing: Intel <strong>793.53 ms</strong> vs AMD <strong>3205.49 ms</strong> (4.04x).</li>
     <li>Aggregate processing: Intel <strong>2015566.9 ms</strong> vs AMD <strong>8141932.5 ms</strong>.</li>
     <li>Cost per image: Intel <strong>$0.00004545</strong> vs AMD <strong>$0.00021040</strong> &mdash; Intel is <strong>78.4%</strong> cheaper.</li>
-    <li>24-hour projection: Intel <strong>108,880</strong> images ($4.9484) vs AMD <strong>26,953</strong> images ($5.6710).</li>
   </ul>
 </div>
 
@@ -492,19 +476,6 @@
       <tr><td>Cost per image</td><td>$0.00004545</td><td>$0.00021040</td></tr>
       <tr><td>Compute seconds</td><td>2015.57</td><td>8141.93</td></tr>
       <tr style="font-weight:600;"><td>Intel savings vs AMD</td><td colspan="2" class="speedup">78.4%</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<div class="chart-card">
-  <h2>Intel vs AMD: 24-Hour Continuous Processing Projection</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>
-    <tbody>
-      <tr><td>Images in 24 hours</td><td>108,880</td><td>26,953</td></tr>
-      <tr><td>Projected 24h cost</td><td>$4.9484</td><td>$5.6710</td></tr>
-      <tr><td>Cost per image</td><td>$0.00004545</td><td>$0.00021040</td></tr>
-      <tr style="font-weight:600;"><td>24h Intel savings vs AMD</td><td colspan="2" class="speedup">12.7%</td></tr>
     </tbody>
   </table>
 </div>
