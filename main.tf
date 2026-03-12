@@ -291,6 +291,11 @@ resource "aws_vpc_endpoint" "lambda" {
   private_dns_enabled = true
 
   tags = merge(var.tags, { Name = "${var.name}-lambda-endpoint" })
+
+  timeouts {
+    create = "15m"
+    delete = "20m"
+  }
 }
 ################################################################################
 # S3 — Bucket Notification Trigger
