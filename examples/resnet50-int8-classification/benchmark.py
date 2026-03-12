@@ -1440,8 +1440,8 @@ def main():
         help="Run warmup invocations before benchmark to absorb cold-start latency",
     )
     parser.add_argument(
-        "--timeout", type=int, default=120,
-        help="Seconds to wait per result before timeout (default: 120)",
+        "--timeout", type=int, default=600,
+        help="Seconds to wait per result before timeout (default: 600)",
     )
     parser.add_argument(
         "--report", default="benchmark_report.html",
