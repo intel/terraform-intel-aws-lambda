@@ -112,11 +112,14 @@ def _load_model():
     if _compiled_model is None:
         core = Core()
 
-        # Read the INT8 IR model
+        # Read the IR model
         model = core.read_model(model=MODEL_XML, weights=MODEL_BIN)
 
+        # Reshape to accept dynamic batch size (OMZ converts with static batch=1)
+        model.reshape({0: [BATCH_SIZE, 3, 224, 224]})
+
         # Configure pre-processing via PrePostProcessor so OpenVINO handles
-        # layout/type conversion internally for optimal INT8 throughput.
+        # layout/type conversion internally for optimal throughput.
         ppp = PrePostProcessor(model)
         ppp.input().tensor() \
             .set_element_type(Type.f32) \
