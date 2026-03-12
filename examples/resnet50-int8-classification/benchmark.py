@@ -1329,10 +1329,9 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     <li>Intel Xeon 7i managed instances achieved <strong>{_safe_speedup(_avg(managed, 'inference_avg_per_iteration'), _avg(standard, 'inference_avg_per_iteration'))}x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
     <li>End-to-end per-image processing was <strong>{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x faster</strong> on managed instances.</li>
     <li>Across all {len(managed)} managed invocations, total Lambda compute time was <strong>{round(m_total_sum/1000, 1)}s</strong> vs <strong>{round(s_total_sum/1000, 1)}s</strong> for standard.</li>
-    <li>Each invocation ran <strong>{iters} inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
-    <li>Wall-clock processing of all {batch_size} images per iteration averaged <strong>{round(m_wall_total / max(len(managed_wall_times),1), 1)}s</strong> (managed) vs <strong>{round(s_wall_total / max(len(standard_wall_times),1), 1)}s</strong> (standard).</li>
+    <li>Each invocation ran <strong>{iters} inference iterations</strong> of {model}.</li>
     {f'<li>Estimated compute cost: <strong>${cost["managed_total"]:.6f}</strong> (managed) vs <strong>${cost["serverless_total"]:.6f}</strong> (serverless) — <strong>{cost["savings_pct"]}% savings</strong> with managed instances.</li>' if cost else ''}
-    {f'<li>24-hour projection: <strong>{cost["imgs_24h_managed"]:,}</strong> images (managed) vs <strong>{cost["imgs_24h_serverless"]:,}</strong> (serverless) — <strong>${cost["cost_24h_managed"]:.4f}</strong> vs <strong>${cost["cost_24h_serverless"]:.4f}</strong> ({cost["savings_24h_pct"]}% savings).</li>' if cost else ''}
+    {f'<li>24-hour projection (single-stream sequential throughput): <strong>{cost["imgs_24h_managed"]:,}</strong> images (managed) vs <strong>{cost["imgs_24h_serverless"]:,}</strong> (serverless) — <strong>${cost["cost_24h_managed"]:.4f}</strong> vs <strong>${cost["cost_24h_serverless"]:.4f}</strong> ({cost["savings_24h_pct"]}% savings). Managed processes {_safe_speedup(_avg(managed, "total"), _avg(standard, "total"))}x more images because each image completes faster.</li>' if cost else ''}
   </ul>
 </div>
 
