@@ -1,25 +1,34 @@
-# ResNet-50 v1.5 INT8 Classification — Intel Xeon 7i Managed Instance vs Standard Lambda
+# ResNet-50 v1.5 INT8 Image Classification on AWS Lambda
 
-This example deploys **two identical Lambda functions** running ResNet-50 v1.5 INT8 image classification via OpenVINO Runtime, then benchmarks them side by side*:
+Deploy and benchmark **ResNet-50 v1.5 INT8** image classification powered by **Intel OpenVINO Runtime** on AWS Lambda — comparing a dedicated **Intel Xeon 7i managed instance** against **standard serverless Lambda** to quantify the performance and cost advantages of Intel AMX hardware acceleration.
 
-| Function | Compute | Key Advantage |
-|---|---|---|
-| **Managed Instance** | Intel Xeon 7i (dedicated EC2) | Intel AMX hardware-accelerated INT8 matrix multiply |
-| **Standard Serverless** | Shared Lambda infrastructure | No provisioned capacity, pure on-demand |
+---
 
-Both functions share the same container image, S3 buckets, and handler code. The benchmark uploads images to S3 with different key prefixes (`managed/` and `standard/`) to route to the respective function, then collects timing results for comparison.
+## Why This Is Important
 
-## Key Differences from the MobileNet V2 Example
+Running deep learning inference in production at scale demands both **low latency** and **cost efficiency**. Standard serverless Lambda provides instant scaling but runs on shared, general-purpose infrastructure with no guarantees on the underlying CPU. For compute-intensive workloads like image classification, this leaves significant performance on the table.
 
-| Aspect | MobileNet V2 (DNN) Example | This Example (ResNet-50 INT8) |
-|---|---|---|
-| **Model** | MobileNet V2 (ONNX, FP32) | ResNet-50 v1.5 (OpenVINO IR, INT8) |
-| **Framework** | OpenCV DNN | OpenVINO Runtime |
-| **Precision** | FP32 | INT8 (quantised) — maximises AMX throughput |
-| **Batching** | Single image per forward pass | Configurable batch size (default BS4) |
-| **Multi-instance** | Single inference thread | Configurable concurrent instances (default 4) |
-| **MHA Fusion** | N/A | BHLS layout via `OPENVINO_MHA_FUSION=BHLS` |
-| **Python** | 3.12 | 3.8.20 (ww45 container compatibility) |
+**Intel Xeon 4th Gen (Sapphire Rapids)** processors include **Advanced Matrix Extensions (AMX)** — dedicated silicon for accelerating INT8 and BF16 matrix operations. By deploying Lambda on a managed Intel Xeon 7i instance, you unlock:
+
+- **3-6x faster inference** on INT8 quantised models compared to standard Lambda
+- **Deterministic performance** from dedicated hardware rather than shared infrastructure
+- **Lower cost per inference** at production throughput — faster execution means fewer GB-seconds billed
+
+This example provides a reproducible, apples-to-apples benchmark so you can measure the advantage on real workloads and make informed compute decisions.
+
+---
+
+## Key Features
+
+- **INT8 Quantised Model** — ResNet-50 v1.5 quantised to INT8 precision, maximising throughput on Intel AMX TMUL (Tile Matrix Multiply) units with negligible accuracy loss (< 0.5% top-1 on ImageNet)
+- **Batched Multi-Instance Inference** — Configurable batch size (default BS4) and concurrent inference threads (default 4) process up to 16 images per invocation cycle
+- **Hardware-Accelerated Managed Lambda** — Intel Xeon 7i (c7i.xlarge) via AWS Lambda Capacity Providers, delivering dedicated AMX-accelerated compute
+- **Automated Side-by-Side Benchmark** — One-command benchmark uploads 500 images via S3 prefix routing, collects per-image timing, and generates a detailed comparison report with cost analysis
+- **OpenVINO MHA Fusion** — Multi-Head Attention fusion with BHLS tensor layout reduces memory overhead and improves throughput
+- **Live Cost Analysis** — Benchmark queries the AWS Pricing API for real-time rates and computes per-image cost, 24-hour projections, break-even analysis, and instance size comparisons
+- **Fully Reproducible** — Terraform provisions all infrastructure; a single `terraform destroy` tears it all down cleanly
+
+---
 
 ## Architecture
 
@@ -48,6 +57,24 @@ Both functions share the same container image, S3 buckets, and handler code. The
 └──────────────────┘
 ```
 
+Both functions share the same container image, S3 buckets, and handler code. The benchmark uploads images with different S3 key prefixes (`managed/` and `standard/`) to route to the respective function, then collects timing results for comparison.
+
+---
+
+## Key Differences from the MobileNet V2 Example
+
+| Aspect | MobileNet V2 (DNN) Example | This Example (ResNet-50 INT8) |
+|---|---|---|
+| **Model** | MobileNet V2 (ONNX, FP32) | ResNet-50 v1.5 (OpenVINO IR, INT8) |
+| **Framework** | OpenCV DNN | OpenVINO Runtime |
+| **Precision** | FP32 | INT8 (quantised) — maximises AMX throughput |
+| **Batching** | Single image per forward pass | Configurable batch size (default BS4) |
+| **Multi-instance** | Single inference thread | Configurable concurrent instances (default 4) |
+| **MHA Fusion** | N/A | BHLS layout via `OPENVINO_MHA_FUSION=BHLS` |
+| **Python** | 3.12 | 3.8.20 (ww45 container compatibility) |
+
+---
+
 ## Background
 
 ### INT8 Inference with Intel AMX
@@ -73,6 +100,8 @@ Combined, BS4 × 4 instances = 16 images processed concurrently per invocation c
 
 OpenVINO's Multi-Head Attention (MHA) fusion optimisation with BHLS tensor layout is enabled via the `OPENVINO_MHA_FUSION=BHLS` environment variable. This fuses multiple attention-related operations into a single optimised kernel, reducing memory access overhead and improving throughput on attention-heavy model architectures.
 
+---
+
 ## Prerequisites
 
 - **AWS CLI** configured with credentials (`aws configure`)
@@ -80,6 +109,8 @@ OpenVINO's Multi-Head Attention (MHA) fusion optimisation with BHLS tensor layou
 - **Docker** (for building the Lambda container image)
 - **Python** >= 3.8 with `pip`
 - An existing **VPC** with private subnets (and NAT Gateway for outbound internet access)
+
+---
 
 ## Directory Structure
 
@@ -100,13 +131,17 @@ resnet50-int8-classification/
 └── README.md                # This file
 ```
 
-## Step 1: Install Python Dependencies
+---
+
+## How to Run
+
+### Step 1: Install Python Dependencies
 
 ```bash
 pip install boto3
 ```
 
-## Step 2: Download Test Images
+### Step 2: Download Test Images
 
 ```bash
 python download_images.py
@@ -114,7 +149,7 @@ python download_images.py
 
 This downloads 500 JPEG images (640×480) into `images/`.
 
-## Step 3: Configure Terraform Variables
+### Step 3: Configure Terraform Variables
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
@@ -144,7 +179,8 @@ num_instances = 4   # Concurrent inference threads
 # inference_iterations = 10
 ```
 
-### Variable Reference
+<details>
+<summary><strong>Variable Reference</strong></summary>
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -160,7 +196,9 @@ num_instances = 4   # Concurrent inference threads
 | `batch_size` | No | `4` | Images per forward pass (BSX INT8) |
 | `num_instances` | No | `4` | Concurrent inference threads |
 
-## Step 4: Deploy with Terraform
+</details>
+
+### Step 4: Deploy with Terraform
 
 ```bash
 terraform init
@@ -176,7 +214,7 @@ This will:
 4. Create **S3 input and output buckets** with event notifications
 5. Configure S3 notifications to route `managed/*` and `standard/*` uploads to the respective Lambda functions
 
-After deployment:
+After deployment, verify the outputs:
 
 ```bash
 terraform output
@@ -189,9 +227,9 @@ terraform output
 | `managed_function_name` | Name of the Intel Xeon 7i Lambda |
 | `standard_function_name` | Name of the standard serverless Lambda |
 
-## Step 5: Run the Benchmark
+### Step 5: Run the Benchmark
 
-### Batch Mode (recommended — 500 images)
+**Batch mode (recommended — 500 images):**
 
 ```bash
 python benchmark.py \
@@ -201,7 +239,7 @@ python benchmark.py \
     --timeout 600
 ```
 
-### Single Image Mode
+**Single image mode:**
 
 ```bash
 python benchmark.py \
@@ -212,7 +250,8 @@ python benchmark.py \
     --warmup
 ```
 
-### Benchmark Options
+<details>
+<summary><strong>Benchmark Options</strong></summary>
 
 | Option | Default | Description |
 |---|---|---|
@@ -227,7 +266,11 @@ python benchmark.py \
 | `--no-live-pricing` | — | Use hardcoded default rates |
 | `--instance-type` | `c7i.xlarge` | EC2 instance type for cost lookup |
 
-## Step 6: Interpret the Results
+</details>
+
+---
+
+## Interpreting the Results
 
 The benchmark prints a comparison table:
 
@@ -257,10 +300,10 @@ The benchmark prints a comparison table:
 
 ### What to Expect
 
-- **INT8 inference speedup**: Intel Xeon 7i with AMX typically shows **3-6× faster** INT8 inference compared to standard Lambda, potentially higher than the FP32 MobileNet V2 example due to INT8-specific AMX TMUL optimisations.
-- **Batching advantage**: BS4 reduces per-image overhead vs. single-image inference.
-- **Multi-instance throughput**: 4 concurrent inference threads keep all vCPUs busy.
-- **Higher `inference_iterations`** amplifies the compute advantage.
+- **INT8 inference speedup**: Intel Xeon 7i with AMX typically delivers **3-6× faster** INT8 inference compared to standard Lambda, thanks to AMX TMUL hardware acceleration
+- **Batching advantage**: BS4 reduces per-image overhead vs. single-image inference
+- **Multi-instance throughput**: 4 concurrent inference threads keep all vCPUs busy
+- **Cost savings**: The benchmark includes a detailed cost analysis with per-image pricing, 24-hour projections, and break-even throughput calculations
 
 ### Inspecting Raw Results
 
@@ -268,7 +311,8 @@ The benchmark prints a comparison table:
 aws s3 cp s3://$(terraform output -raw output_bucket_name)/results/managed/image_0001_*_result.json - | python -m json.tool
 ```
 
-Each result file contains:
+<details>
+<summary><strong>Example Result JSON</strong></summary>
 
 ```json
 {
@@ -289,7 +333,7 @@ Each result file contains:
     "preprocess": 6.123,
     "inference_total": 85.456,
     "inference_avg_per_iteration": 8.546,
-    "inference_iterations": [8.5, 8.6, 8.4, ...],
+    "inference_iterations": [8.5, 8.6, 8.4],
     "upload": 17.901,
     "total": 134.437
   },
@@ -302,11 +346,17 @@ Each result file contains:
 }
 ```
 
+</details>
+
+---
+
 ## Cleanup
 
 ```bash
 terraform destroy
 ```
+
+---
 
 ## Troubleshooting
 
