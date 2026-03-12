@@ -392,18 +392,29 @@ def upload_image(bucket, prefix, image_path, run_id):
     return key
 
 
-def wait_for_result(bucket, result_key, timeout=120):
-    """Poll for result JSON in the output bucket."""
+def wait_for_result(bucket, result_key, timeout=600):
+    """Poll for result JSON in the output bucket with retry on transient errors."""
     deadline = time.time() + timeout
+    consecutive_errors = 0
     while time.time() < deadline:
         try:
             response = s3.get_object(Bucket=bucket, Key=result_key)
             return json.loads(response["Body"].read().decode("utf-8"))
         except ClientError as exc:
             if exc.response["Error"]["Code"] == "NoSuchKey":
+                consecutive_errors = 0
                 time.sleep(2)
             else:
+                consecutive_errors += 1
+                if consecutive_errors > 10:
+                    raise
+                time.sleep(5)
+        except Exception:
+            # Transient network/proxy errors — retry
+            consecutive_errors += 1
+            if consecutive_errors > 10:
                 raise
+            time.sleep(5)
     raise TimeoutError(f"Timeout waiting for s3://{bucket}/{result_key}")
 
 
@@ -450,7 +461,7 @@ def upload_batch(bucket, prefix, image_paths, run_id, max_workers=16):
     return uploaded
 
 
-def wait_for_results_batch(bucket, result_keys, timeout=120, max_workers=16):
+def wait_for_results_batch(bucket, result_keys, timeout=600, max_workers=16):
     """Poll for multiple result JSONs concurrently. Returns list of results."""
     results = []
     timed_out = []

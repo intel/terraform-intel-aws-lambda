@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ResNet-50 v1.5 INT8 Benchmark — Intel Xeon 7i vs Standard Lambda</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --intel-blue: #0068B5;
+    --intel-light: #00AEEF;
+    --standard-gray: #6C757D;
+    --standard-light: #ADB5BD;
+    --bg: #F8F9FA;
+    --card-bg: #FFFFFF;
+    --text: #212529;
+    --text-muted: #6C757D;
+    --green: #28A745;
+    --border: #DEE2E6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  header { background: linear-gradient(135deg, var(--intel-blue), #004A8F); color: white; padding: 32px 0; margin-bottom: 24px; border-radius: 8px; }
+  header .container { padding: 0 32px; }
+  header h1 { font-size: 1.8rem; margin-bottom: 8px; }
+  header p { opacity: 0.85; font-size: 0.95rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+  .card h3 { font-size: 0.85rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; letter-spacing: 0.5px; }
+  .card .value { font-size: 2rem; font-weight: 700; }
+  .card .sub { font-size: 0.85rem; color: var(--text-muted); margin-top: 4px; }
+  .speedup { color: var(--green); font-weight: 600; }
+  .chart-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 24px; margin-bottom: 24px; }
+  .chart-card h2 { font-size: 1.15rem; margin-bottom: 4px; }
+  .chart-card .direction { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 16px; font-style: italic; }
+  .chart-wrap { position: relative; width: 100%; max-height: 400px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+  th { background: var(--bg); font-weight: 600; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  tr:hover td { background: #F1F3F5; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+  .badge-managed { background: #E7F3FF; color: var(--intel-blue); }
+  .badge-standard { background: #F0F0F0; color: var(--standard-gray); }
+  .insight { background: #E8F5E9; border-left: 4px solid var(--green); padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 24px; }
+  .insight h3 { color: var(--green); margin-bottom: 8px; }
+  .insight ul { margin-left: 20px; }
+  .insight li { margin-bottom: 4px; }
+  footer { text-align: center; color: var(--text-muted); font-size: 0.8rem; padding: 24px 0; border-top: 1px solid var(--border); margin-top: 32px; }
+  .pred-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .pred-bar .bar { height: 18px; background: var(--intel-light); border-radius: 3px; min-width: 4px; }
+  .pred-bar .label { font-size: 0.85rem; min-width: 160px; }
+  .pred-bar .count { font-size: 0.8rem; color: var(--text-muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1>ResNet-50 v1.5 INT8 Classification Benchmark</h1>
+    <p>Intel Xeon 7i Managed Instance Lambda vs Standard Serverless Lambda &mdash; 2026-03-12 04:12:49 UTC</p>
+    <p style="opacity:0.75;font-size:0.9rem">Model: ResNet-50 v1.5 (INT8, OpenVINO IR) | Precision: INT8 | Batch Size: 4 | Instances: 4</p>
+  </div>
+</header>
+
+<div class="container">
+
+<!-- Key Metrics Cards -->
+<div class="grid">
+  <div class="card">
+    <h3>Images Processed</h3>
+    <div class="value">5078</div>
+    <div class="sub">2538 managed &middot; 2540 standard &middot; 508 per batch &middot; 5 iterations</div>
+  </div>
+  <div class="card">
+    <h3>CPU Model (Managed)</h3>
+    <div class="value" style="font-size:1rem;word-break:break-word">Intel(R) Xeon(R) Platinum 8488C</div>
+    <div class="sub">Reported by Lambda via lscpu</div>
+  </div>
+  <div class="card">
+    <h3>CPU Model (Standard)</h3>
+    <div class="value" style="font-size:1rem;word-break:break-word">AMD EPYC</div>
+    <div class="sub">Reported by Lambda via lscpu</div>
+  </div>
+  <div class="card">
+    <h3>Inference Speedup</h3>
+    <div class="value speedup">14.48x</div>
+    <div class="sub">Avg per-iteration inference: <span class="badge badge-managed">62.16 ms</span> vs <span class="badge badge-standard">900.3 ms</span></div>
+  </div>
+  <div class="card">
+    <h3>End-to-End Speedup</h3>
+    <div class="value speedup">13.23x</div>
+    <div class="sub">Avg total per image: <span class="badge badge-managed">763.16 ms</span> vs <span class="badge badge-standard">10098.78 ms</span></div>
+  </div>
+  <div class="card">
+    <h3>Wall-Clock Total</h3>
+    <div class="value">2658.4s <span style="font-size:0.9rem;color:var(--text-muted)">vs</span> 26.5s</div>
+    <div class="sub"><span class="badge badge-managed">Managed</span> vs <span class="badge badge-standard">Standard</span> &mdash; <span class="speedup">0.01x</span></div>
+  </div>
+</div>
+
+<!-- Cost Estimation Cards -->
+
+<div class="grid">
+  <div class="card">
+    <h3>Managed Instance Cost</h3>
+    <div class="value">$0.110951</div>
+    <div class="sub">$0.00004372 per image &middot; 1936.9s compute</div>
+  </div>
+  <div class="card">
+    <h3>Serverless Cost</h3>
+    <div class="value">$1.710572</div>
+    <div class="sub">$0.00067345 per image &middot; 102603.6 GB-sec</div>
+  </div>
+  <div class="card">
+    <h3>Cost Savings (Managed)</h3>
+    <div class="value speedup">93.5%</div>
+    <div class="sub">Managed vs Serverless &mdash; managed is cheaper</div>
+  </div>
+</div>
+
+
+<!-- Key Insights -->
+<div class="insight">
+  <h3>Key Insights</h3>
+  <ul>
+    <li>Intel Xeon 7i managed instances achieved <strong>14.48x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
+    <li>End-to-end per-image processing was <strong>13.23x faster</strong> on managed instances.</li>
+    <li>Across all 2538 managed invocations, total Lambda compute time was <strong>1936.9s</strong> vs <strong>25650.9s</strong> for standard.</li>
+    <li>Each invocation ran <strong>10 inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
+    <li>Wall-clock processing of all 508 images per iteration averaged <strong>531.7s</strong> (managed) vs <strong>5.3s</strong> (standard).</li>
+    <li>Estimated compute cost: <strong>$0.110951</strong> (managed) vs <strong>$1.710572</strong> (serverless) — <strong>93.5% savings</strong> with managed instances.</li>
+    <li>24-hour projection: <strong>113,213</strong> images (managed) vs <strong>8,555</strong> (serverless) — <strong>$4.9492</strong> vs <strong>$5.7614</strong> (14.1% savings).</li>
+  </ul>
+</div>
+
+<!-- Chart 1: Per-Image Average Comparison (grouped bar) -->
+<div class="chart-card">
+  <h2>Per-Image Average Timing Comparison</h2>
+  <div class="direction">&#9660; Lower is better for all metrics</div>
+  <div class="chart-wrap"><canvas id="chartAvg"></canvas></div>
+</div>
+
+<!-- Chart 2: Speedup Factor -->
+<div class="chart-card">
+  <h2>Speedup Factor (Standard / Managed)</h2>
+  <div class="direction">&#9650; Higher is better &mdash; values above 1.0x indicate managed instance advantage</div>
+  <div class="chart-wrap"><canvas id="chartSpeedup"></canvas></div>
+</div>
+
+<!-- Chart 3: Timing Breakdown Stacked Bar -->
+<div class="chart-card">
+  <h2>Average Processing Time Breakdown</h2>
+  <div class="direction">&#9660; Lower is better &mdash; shows where time is spent per image</div>
+  <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
+</div>
+
+<!-- Chart 4: Wall-Clock Per Iteration -->
+
+<div class="chart-card">
+  <h2>Wall-Clock Time Per Iteration (508 images each)</h2>
+  <div class="direction">&#9660; Lower is better &mdash; real-world time from upload to last result collected</div>
+  <div class="chart-wrap"><canvas id="chartWall"></canvas></div>
+</div>
+
+
+<!-- Chart 5: Per-Image Total Time Distribution -->
+<div class="chart-card">
+  <h2>Per-Image Total Processing Time Distribution</h2>
+  <div class="direction">&#9660; Lower is better &mdash; each point is one Lambda invocation's total time</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+    <div><canvas id="chartDistManaged"></canvas></div>
+    <div><canvas id="chartDistStandard"></canvas></div>
+  </div>
+</div>
+
+<!-- Detailed Results Table -->
+<div class="chart-card">
+  <h2>Detailed Per-Image Average Metrics</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Metric</th>
+        <th>Managed (ms)</th>
+        <th>Standard (ms)</th>
+        <th>Speedup</th>
+        <th>Direction</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Inference (avg/iter)</td>
+        <td>62.16</td>
+        <td>900.3</td>
+        <td class="speedup">14.48x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Inference (total)</td>
+        <td>649.02</td>
+        <td>9551.54</td>
+        <td class="speedup">14.72x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Preprocessing</td>
+        <td>3.3</td>
+        <td>16.82</td>
+        <td class="speedup">5.1x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Model Load</td>
+        <td>2.11</td>
+        <td>359.78</td>
+        <td class="speedup">170.51x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Download</td>
+        <td>66.94</td>
+        <td>94.48</td>
+        <td class="speedup">1.41x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Upload</td>
+        <td>41.8</td>
+        <td>76.17</td>
+        <td class="speedup">1.82x</td>
+        <td>&#9660; Lower is better</td>
+      </tr><tr>
+        <td>Total</td>
+        <td>763.16</td>
+        <td>10098.78</td>
+        <td class="speedup">13.23x</td>
+        <td>&#9660; Lower is better</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Aggregate Totals Table -->
+<div class="chart-card">
+  <h2>Aggregate Processing Totals</h2>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
+    <tbody>
+      <tr><td>Sum of Lambda processing</td><td>1936903.8 ms</td><td>25650909.4 ms</td><td class="speedup">13.24x</td></tr>
+      <tr><td>Sum of inference time</td><td>1647200.6 ms</td><td>24260912.3 ms</td><td class="speedup">14.73x</td></tr>
+      <tr><td>Images processed</td><td>2538</td><td>2540</td><td>&mdash;</td></tr>
+      <tr><td>Wall-clock total</td><td>2658.4 s</td><td>26.5 s</td><td class="speedup">0.01x</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Cost Comparison Table -->
+
+<div class="chart-card">
+  <h2>Estimated Compute Cost Comparison (USD)</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Managed cost = EC2 instance (amortised) + 15% management fee + request charge. No per-duration GB-second fee. Serverless cost = GB-second duration charge + request charge.</p>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
+    <tbody>
+      <tr><td>Total compute cost</td><td>$0.110951</td><td>$1.710572</td></tr>
+      <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>$0.096038</td><td>&mdash;</td></tr>
+      <tr><td>&nbsp;&nbsp;15% management fee</td><td>$0.014406</td><td>&mdash;</td></tr>
+      <tr><td>&nbsp;&nbsp;Request charge</td><td>$0.000508</td><td>&mdash;</td></tr>
+      <tr><td>Cost per image</td><td>$0.00004372</td><td>$0.00067345</td></tr>
+      <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>102603.64</td></tr>
+      <tr><td>Compute seconds</td><td>1936.90</td><td>&mdash;</td></tr>
+      <tr><td>Serverless compute charge</td><td>&mdash;</td><td>$1.710064</td></tr>
+      <tr><td>Serverless request charge</td><td>&mdash;</td><td>$0.000508</td></tr>
+      <tr style="font-weight:600;"><td>Savings (managed vs serverless)</td><td colspan="2" class="speedup">93.5%</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="chart-card">
+  <h2>24-Hour Continuous Processing Projection</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected throughput and cost if processing images continuously for 24 hours based on observed per-image averages.</p>
+  <table>
+    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
+    <tbody>
+      <tr><td>Images in 24 hours</td><td>113,213</td><td>8,555</td></tr>
+      <tr><td>Projected 24h cost</td><td>$4.9492</td><td>$5.7614</td></tr>
+      <tr><td>Cost per image</td><td>$0.00004372</td><td>$0.00067345</td></tr>
+      <tr style="font-weight:600;"><td>24h savings (managed vs serverless)</td><td colspan="2" class="speedup">14.1%</td></tr>
+    </tbody>
+  </table>
+</div>
+
+
+
+<!-- Break-Even Analysis Chart -->
+<div class="chart-card">
+  <h2>Break-Even Analysis: Managed vs Serverless Cost</h2>
+  <div class="direction">The crossover point where managed instances become cheaper than serverless</div>
+  <div style="background:#E8F5E9;border-left:4px solid #28A745;padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
+    <strong>Break-even throughput: 304 images/hour</strong><br>
+    <span style="font-size:0.9rem;color:var(--text-muted);">
+      Below this &rarr; serverless is cheaper (pay only for what you use).<br>
+      Above this &rarr; managed is cheaper (fixed EC2 cost is amortised across more images).
+    </span>
+  </div>
+  <div class="chart-wrap"><canvas id="chartBreakeven"></canvas></div>
+  <table style="margin-top:16px;">
+    <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Managed fixed hourly cost (EC2 + 15%)</td><td>$0.2053/hr</td></tr>
+      <tr><td>Serverless cost per image</td><td>$0.0006734536</td></tr>
+      <tr><td>Break-even throughput</td><td>304 images/hour</td></tr>
+    </tbody>
+  </table>
+</div>
+
+
+
+<!-- Instance Size Cost Comparison -->
+<div class="chart-card">
+  <h2>Intel c7i Instance Size Cost Comparison</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected cost-per-image and break-even throughput across c7i instance sizes. Per-image costs assume the same processing time as measured on the deployed instance &mdash; larger instances may process faster, reducing actual per-image cost.</p>
+  <table>
+    <thead><tr><th>Instance Type</th><th>vCPUs</th><th>RAM (GB)</th><th>On-Demand $/hr</th><th>$/hr + 15% Fee</th><th>Cost per Image</th><th>Break-Even (img/hr)</th></tr></thead>
+    <tbody>
+      <tr><td><strong>c7i.xlarge</strong></td><td>4</td><td>8</td><td>$0.1785</td><td>$0.2053</td><td>$0.0000437161</td><td>304</td></tr>
+      <tr><td><strong>c7i.2xlarge</strong></td><td>8</td><td>16</td><td>$0.3570</td><td>$0.4105</td><td>$0.0000872322</td><td>609</td></tr>
+      <tr><td><strong>c7i.4xlarge</strong></td><td>16</td><td>32</td><td>$0.7140</td><td>$0.8211</td><td>$0.0001742644</td><td>1,219</td></tr>
+      <tr style="background:var(--bg);"><td><strong>Serverless</strong></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>$0.0006734536</td><td>&mdash;</td></tr>
+    </tbody>
+  </table>
+</div>
+
+
+<!-- Top Predictions -->
+
+<div class="chart-card">
+  <h2>Top Predicted Classes (Managed Lambda)</h2>
+  <div style="margin-top:12px;">
+    <div class="pred-bar"><span class="label">valley</span><div class="bar" style="width:100%"></div><span class="count">95 images</span></div><div class="pred-bar"><span class="label">alp</span><div class="bar" style="width:100%"></div><span class="count">95 images</span></div><div class="pred-bar"><span class="label">promontory</span><div class="bar" style="width:94%"></div><span class="count">90 images</span></div><div class="pred-bar"><span class="label">seashore</span><div class="bar" style="width:94%"></div><span class="count">90 images</span></div><div class="pred-bar"><span class="label">breakwater</span><div class="bar" style="width:73%"></div><span class="count">70 images</span></div><div class="pred-bar"><span class="label">cliff</span><div class="bar" style="width:73%"></div><span class="count">70 images</span></div><div class="pred-bar"><span class="label">lakeside</span><div class="bar" style="width:68%"></div><span class="count">65 images</span></div><div class="pred-bar"><span class="label">suspension bridge</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div><div class="pred-bar"><span class="label">volcano</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div><div class="pred-bar"><span class="label">pier</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+  </div>
+</div>
+
+
+</div><!-- /.container -->
+
+<footer>
+  <p>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; 2026-03-12 04:12:49 UTC</p>
+</footer>
+
+<script>
+const MANAGED_COLOR = '#0068B5';
+const MANAGED_BG = 'rgba(0, 104, 181, 0.7)';
+const STANDARD_COLOR = '#6C757D';
+const STANDARD_BG = 'rgba(108, 117, 125, 0.7)';
+
+// Chart 1: Grouped bar — per-image averages
+new Chart(document.getElementById('chartAvg'), {
+  type: 'bar',
+  data: {
+    labels: ["Inference (avg/iter)", "Inference (total)", "Preprocessing", "Model Load", "Download", "Upload", "Total"],
+    datasets: [
+      { label: 'Managed (Intel Xeon 7i)', data: [62.16, 649.02, 3.3, 2.11, 66.94, 41.8, 763.16], backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 },
+      { label: 'Standard (Serverless)', data: [900.3, 9551.54, 16.82, 359.78, 94.48, 76.17, 10098.78], backgroundColor: STANDARD_BG, borderColor: STANDARD_COLOR, borderWidth: 1 },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: { y: { beginAtZero: true, title: { display: true, text: 'Milliseconds (lower is better)' } } }
+  }
+});
+
+// Chart 2: Speedup horizontal bar
+const speedups = [14.48, 14.72, 5.1, 170.51, 1.41, 1.82, 13.23];
+new Chart(document.getElementById('chartSpeedup'), {
+  type: 'bar',
+  data: {
+    labels: ["Inference (avg/iter)", "Inference (total)", "Preprocessing", "Model Load", "Download", "Upload", "Total"],
+    datasets: [{
+      label: 'Speedup (x)',
+      data: speedups,
+      backgroundColor: speedups.map(v => v >= 1 ? 'rgba(40, 167, 69, 0.7)' : 'rgba(220, 53, 69, 0.7)'),
+      borderColor: speedups.map(v => v >= 1 ? '#28A745' : '#DC3545'),
+      borderWidth: 1
+    }]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive: true,
+    plugins: {
+      legend: { display: false },
+      annotation: { annotations: { line1: { type: 'line', xMin: 1, xMax: 1, borderColor: '#999', borderWidth: 1, borderDash: [4,4] } } }
+    },
+    scales: { x: { beginAtZero: true, title: { display: true, text: 'Speedup factor (higher is better)' } } }
+  }
+});
+
+// Chart 3: Stacked breakdown
+new Chart(document.getElementById('chartBreakdown'), {
+  type: 'bar',
+  data: {
+    labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
+    datasets: [
+      { label: "Download", data: [66.94, 94.48], backgroundColor: ["rgba(0,104,181,0.3)","rgba(108,117,125,0.3)"] },{ label: "Model Load", data: [2.11, 359.78], backgroundColor: ["rgba(0,104,181,0.44999999999999996)","rgba(108,117,125,0.44999999999999996)"] },{ label: "Preprocessing", data: [3.3, 16.82], backgroundColor: ["rgba(0,104,181,0.6)","rgba(108,117,125,0.6)"] },{ label: "Inference", data: [649.02, 9551.54], backgroundColor: ["rgba(0,104,181,0.75)","rgba(108,117,125,0.75)"] },{ label: "Upload", data: [41.8, 76.17], backgroundColor: ["rgba(0,104,181,0.8999999999999999)","rgba(108,117,125,0.8999999999999999)"] }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: {
+      x: { stacked: true },
+      y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Milliseconds (lower is better)' } }
+    }
+  }
+});
+
+// Chart 4: Wall-clock per iteration
+
+new Chart(document.getElementById('chartWall'), {
+  type: 'line',
+  data: {
+    labels: ["Iter 1", "Iter 2", "Iter 3", "Iter 4", "Iter 5"],
+    datasets: [
+      { label: 'Managed (Intel Xeon 7i)', data: [554.87, 531.05, 555.07, 527.92, 489.53], borderColor: MANAGED_COLOR, backgroundColor: 'rgba(0,104,181,0.1)', fill: true, tension: 0.3 },
+      { label: 'Standard (Serverless)', data: [5.97, 5.49, 4.44, 4.78, 5.86], borderColor: STANDARD_COLOR, backgroundColor: 'rgba(108,117,125,0.1)', fill: true, tension: 0.3 },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { position: 'top' } },
+    scales: { y: { beginAtZero: true, title: { display: true, text: 'Seconds (lower is better)' } } }
+  }
+});
+
+
+// Chart 5: Distribution scatter
+function drawDist(canvasId, data, label, color) {
+  new Chart(document.getElementById(canvasId), {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: label,
+        data: data.map((v, i) => ({ x: i + 1, y: v })),
+        backgroundColor: color,
+        pointRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top' }, title: { display: true, text: label } },
+      scales: {
+        x: { title: { display: true, text: 'Image #' } },
+        y: { beginAtZero: true, title: { display: true, text: 'Total ms (lower is better)' } }
+      }
+    }
+  });
+}
+drawDist('chartDistManaged', [554.601, 563.452, 564.994, 566.671, 566.872, 569.149, 570.535, 572.403, 574.281, 574.377, 576.57, 576.659, 576.791, 576.988, 577.966, 579.392, 579.837, 580.542, 581.268, 581.369, 583.407, 583.841, 584.563, 584.694, 585.452, 585.783, 587.7, 587.759, 588.198, 588.455, 588.671, 588.777, 589.105, 589.543, 589.909, 590.938, 593.776, 594.677, 597.219, 597.68, 598.655, 598.741, 599.179, 599.184, 599.673, 600.195, 601.52, 602.243, 602.858, 603.535, 604.407, 604.868, 605.241, 605.833, 606.175, 607.234, 607.684, 607.807, 608.831, 608.865, 608.937, 609.746, 609.904, 610.438, 610.957, 611.137, 611.248, 611.829, 612.172, 612.628, 612.683, 613.632, 614.389, 615.002, 615.327, 616.182, 616.959, 617.584, 617.957, 618.247, 618.597, 618.687, 619.324, 619.912, 620.355, 620.385, 620.968, 621.555, 621.923, 621.957, 622.608, 622.662, 622.728, 622.733, 622.768, 623.087, 623.352, 624.101, 624.304, 624.986, 625.553, 625.672, 625.714, 626.23, 626.243, 626.466, 627.161, 628.142, 628.168, 628.455, 628.455, 628.643, 628.826, 629.226, 630.014, 630.11, 630.292, 630.427, 630.504, 630.821, 631.261, 631.439, 632.063, 632.378, 632.616, 632.896, 632.914, 632.921, 633.116, 633.769, 633.925, 634.081, 634.223, 634.343, 634.64, 634.795, 635.331, 636.197, 636.224, 636.242, 636.44, 636.808, 636.851, 636.915, 637.171, 637.392, 637.556, 637.734, 638.155, 638.787, 639.237, 639.492, 639.524, 639.78, 639.83, 640.055, 640.421, 640.624, 640.856, 641.155, 641.269, 641.655, 641.66, 641.693, 641.751, 641.867, 641.979, 642.666, 642.84, 642.889, 643.006, 643.518, 643.785, 644.262, 644.302, 644.344, 644.382, 644.47, 644.628, 644.901, 645.054, 645.387, 645.398, 645.404, 645.794, 645.935, 646.117, 646.418, 646.487, 646.509, 647.001, 647.066, 647.257, 647.259, 647.301, 647.341, 647.587, 647.593, 647.703, 647.742, 647.928, 647.978, 648.158, 648.454, 648.455, 648.518, 648.735, 648.858, 649.139, 649.429, 649.5, 649.568, 649.814, 649.839, 649.931, 650.154, 650.253, 650.346, 650.595, 650.719, 650.769, 650.818, 651.427, 651.502, 651.606, 651.82, 652.055, 652.115, 652.263, 652.275, 652.434, 652.692, 653.109, 653.246, 653.316, 653.348, 653.843, 653.928, 654.738, 654.898, 654.899, 654.918, 655.034, 655.228, 655.498, 655.543, 655.587, 655.746, 655.749, 655.778, 655.848, 655.908, 656.187, 656.642, 657.146, 657.282, 657.302, 657.615, 657.782, 657.959, 658.034, 658.122, 658.591, 658.633, 658.838, 658.933, 658.984, 659.128, 659.26, 659.31, 659.48, 659.493, 660.167, 660.234, 660.453, 660.536, 660.908, 661.023, 661.067, 661.072, 661.096, 661.1, 661.24, 661.253, 661.375, 661.388, 661.393, 661.691, 661.715, 661.715, 661.748, 661.848, 661.851, 662.066, 662.101, 662.104, 662.358, 662.377, 662.569, 662.683, 662.803, 663.175, 663.394, 663.509, 663.553, 663.859, 663.874, 663.982, 664.02, 664.127, 664.368, 664.377, 664.421, 664.461, 664.518, 664.763, 664.801, 664.809, 665.077, 665.117, 665.164, 665.208, 665.218, 665.255, 665.369, 665.54, 665.554, 665.602, 665.869, 666.254, 666.329, 666.335, 666.394, 666.431, 666.607, 666.72, 666.734, 666.799, 666.842, 666.983, 667.058, 667.248, 667.404, 667.436, 667.545, 667.593, 667.891, 667.897, 668.371, 668.578, 668.591, 668.714, 668.879, 669.008, 669.036, 669.106, 669.387, 669.398, 669.525, 669.886, 670.14, 670.143, 670.206, 670.357, 670.615, 670.67, 670.778, 670.884, 670.914, 671.062, 671.134, 671.201, 671.26, 671.278, 671.298, 671.435, 671.48, 671.594, 671.609, 671.916, 671.935, 672.09, 672.216, 672.347, 672.477, 672.583, 672.718, 672.745, 672.864, 673.199, 673.32, 673.354, 673.524, 673.633, 673.684, 673.69, 673.785, 673.881, 673.917, 674.306, 674.451, 674.459, 674.485, 674.551, 674.586, 674.695, 674.726, 674.79, 674.808, 674.922, 675.122, 675.313, 675.394, 675.546, 675.558, 675.628, 675.683, 675.688, 675.707, 675.79, 675.925, 676.032, 676.107, 676.136, 676.137, 676.243, 676.355, 676.408, 676.435, 676.459, 676.49, 676.652, 676.765, 677.01, 677.105, 677.24, 677.346, 677.362, 677.499, 677.683, 677.688, 677.794, 677.906, 678.208, 678.216, 678.241, 678.256, 678.279, 678.439, 678.482, 678.631, 678.739, 678.742, 678.77, 678.795, 678.81, 678.896, 679.091, 679.408, 679.448, 679.452, 679.502, 679.512, 679.935, 679.98, 680.19, 680.198, 680.2, 680.347, 680.379, 680.497, 680.537, 680.56, 680.642, 680.648, 680.859, 681.108, 681.346, 681.41, 681.47, 681.492, 681.505, 681.683, 681.82, 681.857, 681.966, 682.12, 682.262, 682.264, 682.324, 682.618, 682.66, 682.797, 682.815, 682.831, 682.862, 682.864, 682.916, 682.971, 683.039, 683.051, 683.147, 683.162, 683.591, 683.616, 683.622, 683.668, 683.711, 683.724, 683.729, 683.863, 683.948, 684.159, 684.19, 684.2, 684.208, 684.46, 684.568, 684.642, 684.719, 684.788, 685.012, 685.151, 685.161, 685.227, 685.24, 685.252, 685.277, 685.317, 685.334, 685.35, 685.501, 685.564, 685.643, 685.756, 685.806, 685.846, 685.885, 685.977, 686.0, 686.004, 686.008, 686.056, 686.152, 686.164, 686.245, 686.507, 686.533, 686.594, 686.662, 686.757, 686.784, 687.046, 687.146, 687.37, 687.394, 687.497, 687.547, 687.655, 687.757, 687.895, 687.938, 688.054, 688.217, 688.249, 688.348, 688.467, 688.487, 688.564, 688.584, 688.592, 688.723, 688.969, 689.132, 689.297, 689.34, 689.533, 689.682, 689.737, 689.752, 689.898, 690.315, 690.424, 690.463, 690.587, 690.644, 690.645, 690.804, 690.954, 691.059, 691.06, 691.071, 691.209, 691.221, 691.263, 691.448, 691.49, 691.508, 691.679, 691.693, 691.746, 691.746, 691.819, 691.825, 691.847, 691.864, 691.957, 691.959, 692.112, 692.136, 692.181, 692.183, 692.204, 692.494, 692.711, 692.737, 692.788, 692.868, 692.884, 692.932, 693.006, 693.093, 693.177, 693.32, 693.468, 693.532, 693.562, 693.643, 693.714, 693.982, 694.026, 694.04, 694.051, 694.096, 694.13, 694.166, 694.281, 694.379, 694.464, 694.594, 694.644, 694.834, 694.923, 695.337, 695.353, 695.461, 695.475, 695.502, 695.544, 695.623, 695.639, 695.915, 696.109, 696.222, 696.265, 696.273, 696.346, 696.358, 696.762, 697.07, 697.122, 697.146, 697.181, 697.505, 697.564, 697.6, 697.706, 697.719, 697.743, 697.754, 697.941, 697.955, 698.001, 698.222, 698.494, 698.57, 698.636, 698.648, 698.819, 698.826, 698.829, 698.858, 698.871, 698.88, 699.028, 699.103, 699.221, 699.417, 699.543, 699.546, 699.556, 699.585, 699.654, 699.664, 699.838, 699.839, 699.868, 700.037, 700.049, 700.201, 700.203, 700.215, 700.292, 700.328, 700.417, 700.433, 700.521, 700.538, 700.696, 700.721, 700.783, 700.791, 700.821, 700.902, 700.94, 700.974, 700.987, 701.019, 701.044, 701.065, 701.102, 701.213, 701.221, 701.234, 701.267, 701.323, 701.343, 701.498, 701.552, 701.554, 701.554, 701.567, 701.617, 701.876, 701.928, 702.176, 702.211, 702.346, 702.361, 702.389, 702.454, 702.517, 702.52, 702.602, 702.607, 702.789, 702.895, 702.914, 702.93, 702.953, 702.982, 703.081, 703.086, 703.107, 703.116, 703.35, 703.529, 703.653, 703.661, 703.7, 703.708, 703.804, 704.243, 704.261, 704.282, 704.293, 704.41, 704.557, 704.605, 704.651, 704.696, 704.791, 704.808, 704.972, 705.003, 705.028, 705.564, 705.645, 705.705, 705.758, 705.896, 705.971, 706.135, 706.148, 706.165, 706.232, 706.581, 706.686, 707.018, 707.052, 707.066, 707.067, 707.19, 707.259, 707.283, 707.3, 707.309, 707.382, 707.397, 707.508, 707.509, 707.865, 707.877, 707.946, 708.095, 708.151, 708.183, 708.187, 708.223, 708.457, 708.714, 708.715, 708.766, 708.821, 708.885, 708.909, 708.916, 709.081, 709.109, 709.134, 709.283, 709.307, 709.405, 709.59, 709.632, 709.66, 709.953, 710.183, 710.404, 710.647, 710.692, 710.752, 710.839, 710.956, 710.979, 711.001, 711.039, 711.183, 711.265, 711.282, 711.29, 711.292, 711.448, 711.49, 711.536, 711.57, 711.614, 711.673, 711.745, 711.762, 711.862, 712.072, 712.124, 712.189, 712.377, 712.394, 712.4, 712.406, 712.408, 712.409, 712.54, 712.557, 712.57, 712.614, 712.614, 712.703, 712.715, 712.812, 712.874, 712.951, 713.023, 713.191, 713.275, 713.302, 713.38, 713.477, 713.508, 713.524, 713.564, 713.681, 713.707, 713.711, 713.741, 713.753, 713.784, 713.939, 714.01, 714.023, 714.255, 714.641, 714.744, 715.128, 715.193, 715.265, 715.27, 715.406, 715.662, 715.743, 715.795, 716.121, 716.249, 716.311, 716.345, 716.373, 716.382, 716.401, 716.414, 716.454, 716.464, 716.478, 716.655, 716.901, 716.982, 717.023, 717.083, 717.149, 717.269, 717.365, 717.41, 717.424, 717.461, 717.466, 717.495, 717.519, 717.607, 717.634, 717.636, 717.668, 717.673, 717.681, 717.696, 717.696, 717.704, 717.734, 717.835, 717.843, 717.859, 717.917, 717.941, 718.017, 718.141, 718.175, 718.251, 718.256, 718.471, 718.539, 718.578, 718.617, 718.623, 718.657, 718.667, 718.724, 718.771, 718.933, 719.018, 719.033, 719.146, 719.237, 719.247, 719.425, 719.532, 719.604, 719.625, 719.65, 719.682, 719.765, 719.826, 719.832, 719.835, 719.925, 719.959, 720.0, 720.095, 720.137, 720.178, 720.191, 720.254, 720.274, 720.366, 720.425, 720.458, 720.482, 720.574, 720.596, 720.748, 720.749, 720.767, 720.785, 720.821, 720.862, 721.043, 721.061, 721.143, 721.187, 721.215, 721.488, 721.491, 721.525, 721.591, 721.682, 721.693, 721.743, 721.833, 721.896, 721.918, 722.012, 722.053, 722.116, 722.215, 722.231, 722.265, 722.283, 722.36, 722.387, 722.479, 722.73, 722.732, 722.753, 722.907, 722.925, 722.946, 722.968, 723.038, 723.148, 723.161, 723.219, 723.252, 723.368, 723.385, 723.429, 723.65, 723.686, 723.814, 723.817, 723.948, 724.021, 724.041, 724.069, 724.173, 724.185, 724.471, 724.611, 724.647, 724.741, 724.777, 724.895, 724.906, 725.013, 725.023, 725.175, 725.197, 725.471, 725.506, 725.544, 725.584, 725.656, 725.754, 725.776, 725.811, 725.851, 725.871, 725.943, 725.976, 726.124, 726.199, 726.296, 726.297, 726.513, 726.756, 726.77, 726.785, 726.858, 726.898, 726.957, 726.993, 727.08, 727.095, 727.101, 727.116, 727.211, 727.225, 727.234, 727.299, 727.388, 727.551, 727.824, 727.838, 727.924, 728.021, 728.028, 728.108, 728.128, 728.156, 728.393, 728.444, 728.608, 728.63, 728.65, 728.702, 728.725, 728.789, 728.833, 728.854, 729.029, 729.06, 729.156, 729.214, 729.223, 729.257, 729.298, 729.315, 729.316, 729.351, 729.362, 729.404, 729.452, 729.456, 729.504, 729.537, 729.699, 729.725, 730.073, 730.151, 730.163, 730.324, 730.4, 730.432, 730.553, 730.568, 730.626, 730.744, 731.011, 731.174, 731.226, 731.23, 731.395, 731.425, 731.497, 731.553, 731.893, 731.948, 732.251, 732.278, 732.311, 732.525, 732.553, 732.776, 732.777, 732.792, 732.892, 732.992, 733.206, 733.246, 733.262, 733.267, 733.27, 733.431, 733.439, 733.454, 733.602, 733.604, 733.606, 733.628, 733.643, 733.697, 733.699, 733.705, 734.163, 734.19, 734.202, 734.285, 734.313, 734.514, 734.515, 734.739, 734.798, 734.895, 735.135, 735.142, 735.159, 735.18, 735.296, 735.306, 735.378, 735.402, 735.544, 735.583, 735.599, 735.664, 735.689, 735.792, 735.816, 735.825, 736.0, 736.166, 736.212, 736.351, 736.458, 736.484, 736.489, 736.524, 736.882, 736.911, 737.111, 737.116, 737.142, 737.151, 737.322, 737.339, 737.341, 737.434, 737.446, 737.505, 737.546, 737.622, 737.635, 737.662, 737.704, 737.786, 737.892, 737.948, 738.022, 738.029, 738.095, 738.103, 738.162, 738.175, 738.214, 738.274, 738.387, 738.462, 738.52, 738.611, 738.77, 738.798, 738.813, 738.829, 738.847, 738.853, 738.903, 738.916, 738.984, 738.996, 739.15, 739.155, 739.189, 739.3, 739.321, 739.411, 739.422, 739.519, 739.542, 739.548, 739.591, 739.733, 739.737, 739.813, 739.858, 739.883, 739.932, 740.046, 740.095, 740.152, 740.535, 740.552, 740.57, 740.584, 740.634, 740.654, 740.723, 740.748, 740.76, 740.898, 740.952, 740.962, 741.012, 741.061, 741.087, 741.097, 741.219, 741.246, 741.388, 741.419, 741.48, 741.545, 741.568, 741.62, 741.813, 741.87, 741.93, 741.978, 741.98, 742.026, 742.048, 742.093, 742.192, 742.29, 742.372, 742.386, 742.534, 742.548, 742.584, 742.601, 742.616, 742.643, 742.666, 742.768, 742.862, 742.872, 742.88, 742.893, 742.942, 742.943, 743.053, 743.224, 743.366, 743.414, 743.481, 743.51, 743.525, 743.564, 744.061, 744.166, 744.234, 744.406, 744.411, 744.425, 744.548, 744.634, 744.654, 744.725, 744.785, 744.857, 744.875, 744.89, 745.147, 745.25, 745.291, 745.309, 745.322, 745.328, 745.548, 745.609, 745.685, 745.772, 745.774, 745.829, 745.88, 745.998, 746.305, 746.518, 746.538, 746.569, 746.694, 746.95, 747.029, 747.195, 747.396, 747.502, 747.51, 747.553, 747.696, 747.696, 747.713, 747.732, 747.78, 747.902, 747.99, 748.202, 748.216, 748.261, 748.294, 748.384, 748.513, 748.61, 748.614, 748.659, 748.734, 748.737, 748.923, 749.108, 749.206, 749.236, 749.322, 749.342, 749.484, 749.58, 749.618, 749.62, 749.653, 749.66, 749.673, 749.756, 749.766, 749.848, 749.946, 750.056, 750.074, 750.178, 750.222, 750.296, 750.326, 750.422, 750.506, 750.536, 750.731, 750.758, 750.769, 750.89, 751.028, 751.247, 751.298, 751.351, 751.353, 751.386, 751.403, 751.404, 751.405, 751.406, 751.425, 751.614, 751.62, 751.625, 751.662, 751.698, 751.718, 751.807, 751.862, 751.878, 751.967, 752.126, 752.172, 752.242, 752.305, 752.473, 752.476, 752.578, 752.698, 752.785, 752.789, 752.812, 752.846, 752.926, 752.941, 753.003, 753.035, 753.044, 753.338, 753.407, 753.446, 753.446, 753.447, 753.502, 753.536, 753.673, 753.753, 753.892, 753.898, 753.93, 753.994, 754.033, 754.383, 754.418, 754.502, 754.509, 754.588, 755.003, 755.176, 755.185, 755.187, 755.239, 755.445, 755.573, 755.78, 755.893, 755.919, 755.938, 756.024, 756.025, 756.121, 756.197, 756.294, 756.297, 756.329, 756.334, 756.395, 756.422, 756.609, 756.615, 756.718, 756.733, 756.747, 756.798, 756.833, 757.083, 757.129, 757.13, 757.423, 757.481, 757.491, 757.583, 757.711, 757.739, 757.775, 757.788, 757.989, 758.109, 758.323, 758.337, 758.61, 758.642, 758.72, 758.861, 758.898, 758.937, 758.952, 758.991, 759.068, 759.138, 759.173, 759.279, 759.286, 759.292, 759.461, 759.508, 759.581, 759.72, 759.764, 759.803, 759.823, 759.902, 759.999, 760.007, 760.04, 760.069, 760.081, 760.099, 760.111, 760.207, 760.374, 760.396, 760.664, 760.668, 760.704, 760.748, 761.004, 761.021, 761.051, 761.136, 761.366, 761.461, 761.501, 761.561, 761.561, 761.633, 761.646, 761.796, 761.84, 762.128, 762.153, 762.159, 762.28, 762.305, 762.345, 762.459, 762.687, 762.786, 763.049, 763.303, 763.398, 763.403, 763.409, 763.441, 763.527, 763.668, 763.73, 763.845, 763.959, 763.99, 764.037, 764.162, 764.288, 764.362, 764.46, 764.54, 764.611, 764.686, 764.739, 764.755, 764.772, 764.929, 764.935, 765.251, 765.321, 765.417, 765.469, 765.536, 765.541, 765.548, 765.56, 765.758, 765.795, 765.873, 766.02, 766.136, 766.144, 766.384, 766.401, 766.41, 766.413, 766.496, 766.713, 766.815, 766.982, 767.111, 767.182, 767.356, 767.5, 767.566, 767.569, 767.622, 767.767, 767.966, 768.002, 768.034, 768.044, 768.075, 768.409, 768.674, 768.704, 768.744, 768.877, 769.098, 769.269, 769.405, 769.409, 769.564, 769.84, 769.872, 769.919, 769.953, 770.074, 770.119, 770.123, 770.163, 770.195, 770.351, 770.595, 770.756, 770.835, 771.037, 771.125, 771.293, 771.301, 771.417, 771.488, 771.568, 771.86, 771.968, 772.138, 772.157, 772.295, 772.315, 772.437, 772.662, 772.717, 772.841, 772.879, 772.996, 773.008, 773.111, 773.487, 773.642, 773.75, 773.817, 773.824, 773.833, 773.877, 773.925, 774.0, 774.558, 774.574, 774.681, 774.712, 774.713, 774.725, 774.778, 774.8, 775.012, 775.196, 775.199, 775.366, 775.516, 775.863, 776.095, 776.284, 776.317, 776.635, 776.704, 776.797, 777.058, 777.071, 777.216, 777.221, 777.247, 777.523, 777.589, 777.672, 777.959, 777.977, 778.108, 778.132, 778.134, 778.144, 778.203, 778.268, 778.424, 778.477, 778.586, 778.713, 778.9, 779.084, 779.162, 779.169, 779.172, 779.191, 779.289, 779.397, 779.471, 779.507, 779.525, 779.599, 779.709, 779.746, 779.769, 779.77, 779.834, 779.856, 779.905, 779.982, 780.045, 780.324, 780.383, 780.651, 780.722, 780.929, 781.179, 781.212, 781.48, 781.515, 781.55, 781.771, 781.81, 781.843, 781.893, 781.93, 781.99, 782.157, 782.494, 782.534, 782.619, 782.731, 782.939, 783.11, 783.116, 783.118, 783.306, 783.54, 783.58, 783.829, 784.046, 784.157, 784.268, 784.289, 784.535, 784.569, 784.688, 784.746, 784.821, 784.853, 784.876, 785.047, 785.084, 785.559, 785.633, 785.729, 785.966, 786.251, 786.261, 786.33, 786.716, 787.117, 787.185, 787.232, 787.526, 787.582, 787.624, 787.626, 787.952, 788.285, 788.344, 788.422, 788.508, 788.623, 788.667, 788.734, 788.766, 788.806, 789.007, 789.14, 789.43, 789.443, 789.466, 789.499, 789.502, 789.732, 789.764, 789.788, 789.906, 790.15, 790.273, 790.368, 790.383, 790.387, 790.715, 790.806, 790.82, 790.873, 790.956, 791.258, 791.311, 791.312, 791.421, 791.529, 791.552, 791.679, 791.854, 791.905, 792.277, 792.476, 792.632, 792.744, 792.867, 792.938, 792.956, 793.171, 793.402, 793.564, 793.68, 794.126, 794.168, 794.523, 794.627, 794.638, 794.837, 794.846, 795.118, 795.202, 795.265, 795.676, 795.754, 796.161, 796.727, 797.113, 797.125, 797.17, 797.201, 797.243, 797.257, 797.378, 797.611, 797.617, 797.729, 797.925, 797.957, 798.041, 798.085, 798.085, 798.243, 798.559, 798.944, 799.097, 799.154, 799.273, 799.498, 799.566, 799.73, 799.872, 799.901, 800.079, 800.43, 800.508, 800.693, 801.213, 801.344, 801.354, 801.533, 801.563, 801.621, 801.981, 801.998, 802.375, 802.655, 802.724, 802.955, 803.022, 803.199, 803.563, 803.605, 803.675, 803.831, 803.993, 804.09, 804.102, 804.285, 804.306, 804.489, 804.601, 804.742, 804.823, 804.923, 805.018, 805.232, 805.295, 805.296, 806.225, 806.226, 806.495, 806.635, 806.772, 807.011, 807.057, 807.18, 807.352, 807.458, 807.589, 807.724, 808.055, 808.423, 808.533, 809.218, 809.262, 809.345, 809.375, 810.128, 810.135, 810.492, 810.609, 810.844, 810.854, 811.514, 811.551, 811.558, 811.772, 812.14, 812.341, 812.498, 812.542, 812.677, 812.873, 813.222, 813.32, 813.363, 813.551, 813.661, 813.743, 813.747, 813.987, 814.354, 814.714, 814.776, 814.784, 814.856, 814.877, 814.88, 815.134, 815.244, 815.253, 816.186, 816.635, 817.075, 817.22, 817.288, 817.421, 817.818, 818.104, 818.118, 818.611, 819.131, 819.238, 819.26, 819.547, 819.896, 819.909, 819.953, 820.017, 820.406, 820.431, 820.689, 820.771, 820.848, 820.942, 821.578, 821.626, 821.812, 821.913, 822.213, 822.357, 822.778, 823.507, 823.532, 824.052, 824.084, 824.117, 824.268, 824.426, 824.69, 824.691, 824.846, 825.603, 826.386, 826.482, 826.66, 826.908, 827.072, 827.239, 827.305, 827.436, 827.655, 827.658, 827.729, 827.735, 828.169, 828.916, 828.965, 829.01, 829.014, 829.298, 830.332, 830.562, 830.813, 830.877, 830.908, 830.972, 831.083, 831.28, 831.316, 831.599, 831.699, 831.729, 831.826, 832.158, 832.199, 832.368, 832.488, 832.53, 833.009, 833.451, 833.771, 833.806, 834.26, 834.369, 834.457, 834.634, 834.786, 834.805, 834.885, 834.978, 835.002, 835.045, 835.119, 835.567, 835.711, 835.83, 836.039, 836.479, 836.613, 836.791, 837.166, 838.107, 838.251, 838.318, 838.38, 838.744, 838.795, 838.807, 840.639, 841.174, 841.192, 841.196, 841.595, 841.641, 841.671, 843.021, 843.061, 843.148, 843.321, 843.422, 844.032, 844.723, 845.275, 845.3, 845.522, 845.707, 845.824, 845.876, 847.171, 847.485, 847.645, 848.125, 848.329, 848.69, 848.871, 849.311, 849.907, 850.055, 850.245, 850.304, 850.571, 851.53, 851.575, 851.723, 851.746, 852.466, 852.748, 852.994, 853.039, 853.174, 853.343, 853.435, 854.269, 855.491, 855.673, 855.876, 856.77, 856.811, 857.093, 857.333, 857.405, 857.665, 857.809, 858.033, 858.501, 859.03, 859.328, 859.765, 860.205, 860.508, 860.86, 860.897, 861.219, 861.356, 861.559, 861.56, 861.672, 861.774, 862.198, 862.316, 862.765, 863.765, 863.981, 864.639, 864.821, 865.632, 865.845, 866.418, 866.481, 866.582, 866.909, 867.729, 867.79, 867.925, 868.046, 868.211, 869.501, 869.909, 870.05, 870.626, 870.942, 871.307, 871.335, 871.725, 872.007, 872.124, 872.252, 873.078, 873.699, 873.84, 873.998, 874.488, 874.702, 875.04, 875.11, 875.323, 875.587, 876.234, 876.278, 876.549, 877.753, 878.03, 878.509, 879.107, 879.159, 879.353, 879.845, 880.33, 880.447, 881.808, 882.494, 882.524, 882.821, 885.711, 886.123, 886.177, 886.486, 886.855, 887.093, 887.279, 887.373, 887.654, 887.904, 888.052, 888.262, 888.618, 889.093, 889.688, 889.761, 890.272, 890.429, 890.546, 890.783, 890.79, 891.517, 892.392, 892.403, 892.424, 892.723, 892.959, 894.307, 895.07, 895.538, 895.629, 895.748, 895.758, 895.761, 896.449, 896.7, 897.17, 898.341, 898.778, 898.926, 899.097, 899.173, 899.962, 900.296, 900.585, 900.607, 900.61, 900.652, 901.201, 902.01, 902.973, 903.179, 903.835, 904.123, 904.2, 905.265, 905.316, 905.65, 906.094, 906.117, 906.142, 906.375, 906.425, 906.765, 906.844, 906.937, 907.316, 907.495, 907.912, 908.357, 908.386, 908.392, 910.376, 910.825, 911.108, 911.658, 911.728, 914.113, 915.727, 916.105, 916.395, 916.755, 917.542, 917.9, 918.408, 918.415, 918.611, 918.915, 920.694, 921.123, 921.168, 921.334, 922.247, 922.336, 924.179, 924.218, 924.633, 925.662, 925.663, 926.227, 927.316, 927.421, 929.867, 931.076, 931.247, 931.717, 931.816, 931.95, 932.37, 932.464, 932.739, 932.956, 933.199, 933.413, 933.671, 933.704, 933.778, 934.138, 934.429, 935.924, 936.024, 936.544, 936.669, 937.11, 937.341, 937.63, 939.786, 939.829, 939.885, 940.235, 940.388, 940.473, 940.604, 940.695, 941.123, 942.114, 943.149, 943.868, 945.383, 946.172, 946.456, 946.565, 946.589, 947.049, 947.337, 947.551, 948.699, 948.851, 948.913, 948.966, 949.062, 949.96, 951.386, 952.003, 952.081, 952.126, 952.28, 952.423, 954.331, 957.515, 958.078, 958.52, 958.67, 959.004, 959.44, 959.764, 960.01, 960.102, 961.399, 962.922, 963.317, 963.543, 964.053, 964.903, 965.931, 966.445, 966.648, 967.036, 968.1, 968.349, 968.363, 968.37, 968.739, 969.771, 971.467, 971.729, 972.311, 973.091, 973.61, 973.771, 974.134, 975.648, 975.768, 976.06, 976.17, 976.383, 977.859, 978.031, 978.608, 980.188, 980.256, 981.95, 985.082, 985.16, 985.255, 985.392, 987.467, 987.717, 989.29, 990.473, 993.026, 994.023, 994.057, 995.42, 996.769, 999.495, 999.976, 1000.114, 1000.919, 1001.053, 1003.974, 1004.472, 1004.525, 1006.022, 1006.131, 1008.67, 1010.131, 1010.563, 1013.955, 1014.044, 1017.489, 1018.501, 1019.71, 1019.754, 1020.325, 1021.183, 1022.328, 1023.014, 1023.542, 1023.79, 1024.455, 1025.387, 1026.494, 1027.278, 1028.361, 1028.569, 1029.284, 1029.504, 1030.444, 1031.2, 1031.468, 1033.559, 1033.993, 1034.773, 1035.342, 1035.355, 1035.687, 1037.183, 1037.415, 1037.796, 1038.177, 1039.273, 1040.934, 1041.181, 1041.25, 1041.941, 1042.498, 1042.533, 1045.364, 1045.697, 1047.346, 1048.545, 1049.7, 1050.455, 1051.624, 1052.704, 1054.944, 1055.174, 1055.223, 1059.065, 1062.324, 1062.384, 1062.502, 1064.136, 1067.013, 1067.964, 1069.691, 1071.175, 1072.49, 1074.114, 1074.861, 1076.81, 1079.072, 1080.437, 1080.614, 1082.766, 1083.342, 1089.964, 1090.771, 1091.475, 1092.773, 1095.513, 1095.747, 1098.833, 1098.946, 1109.034, 1109.529, 1123.574, 1127.039, 1132.534, 1136.411, 1137.744, 1140.245, 1141.897, 1156.116, 1165.159, 1165.7, 1173.188, 1200.253, 1209.487, 1220.082, 1226.531, 1260.078, 1261.658, 1266.448, 1333.78, 1350.627], 'Managed (Intel Xeon 7i)', MANAGED_BG);
+drawDist('chartDistStandard', [7683.895, 7803.823, 7856.149, 7861.754, 7972.518, 8080.725, 8142.441, 8247.25, 8252.546, 8289.243, 8301.316, 8325.083, 8347.434, 8388.691, 8440.181, 8463.07, 8489.962, 8490.898, 8493.353, 8493.705, 8520.797, 8523.119, 8536.874, 8538.372, 8538.552, 8543.639, 8551.831, 8564.981, 8569.91, 8573.778, 8578.354, 8583.002, 8588.965, 8591.278, 8598.558, 8599.161, 8603.894, 8605.406, 8608.493, 8610.266, 8610.385, 8612.972, 8614.237, 8614.823, 8615.161, 8618.031, 8624.978, 8625.168, 8626.163, 8627.299, 8628.405, 8628.629, 8628.716, 8630.465, 8631.698, 8631.861, 8632.494, 8632.69, 8633.198, 8636.459, 8639.643, 8640.417, 8642.376, 8650.491, 8651.074, 8653.372, 8654.282, 8658.4, 8660.235, 8662.88, 8669.445, 8672.986, 8674.131, 8678.649, 8680.435, 8683.563, 8684.71, 8688.228, 8689.384, 8689.995, 8691.399, 8692.409, 8692.678, 8693.024, 8694.299, 8695.301, 8695.744, 8696.274, 8697.551, 8698.354, 8699.594, 8702.168, 8702.243, 8703.767, 8706.542, 8706.827, 8707.963, 8708.432, 8709.672, 8709.775, 8710.615, 8710.93, 8711.138, 8713.237, 8713.871, 8714.318, 8714.659, 8715.824, 8716.379, 8716.475, 8717.795, 8718.386, 8719.039, 8719.18, 8719.603, 8722.685, 8722.906, 8727.224, 8727.427, 8728.532, 8729.056, 8729.446, 8729.712, 8730.427, 8732.196, 8732.705, 8735.734, 8736.622, 8736.782, 8737.162, 8738.282, 8740.323, 8741.33, 8741.429, 8742.873, 8742.994, 8745.388, 8747.413, 8750.331, 8750.344, 8751.419, 8752.546, 8753.414, 8753.896, 8757.53, 8761.6, 8763.932, 8764.213, 8765.336, 8767.668, 8767.811, 8770.084, 8772.413, 8772.731, 8779.488, 8779.838, 8781.526, 8784.074, 8785.543, 8786.599, 8786.829, 8787.647, 8787.919, 8788.172, 8794.53, 8798.252, 8799.752, 8801.956, 8803.231, 8803.411, 8803.992, 8804.013, 8804.423, 8804.476, 8804.562, 8804.911, 8806.042, 8806.826, 8806.831, 8807.146, 8810.061, 8811.914, 8812.956, 8814.096, 8814.605, 8815.546, 8816.098, 8819.186, 8819.422, 8820.091, 8820.162, 8820.4, 8821.927, 8823.275, 8823.591, 8824.691, 8826.061, 8826.77, 8827.019, 8827.777, 8828.7, 8829.282, 8829.404, 8830.483, 8830.722, 8831.445, 8832.115, 8832.783, 8834.027, 8834.258, 8835.089, 8836.719, 8837.641, 8839.533, 8839.591, 8840.4, 8840.428, 8840.44, 8842.207, 8842.656, 8843.597, 8844.982, 8845.136, 8846.833, 8847.872, 8848.002, 8848.659, 8849.477, 8849.493, 8849.903, 8850.054, 8851.187, 8851.468, 8852.303, 8852.714, 8854.05, 8855.264, 8856.46, 8857.316, 8857.351, 8858.068, 8858.509, 8858.954, 8859.113, 8860.635, 8861.219, 8863.178, 8866.49, 8867.285, 8867.479, 8868.366, 8871.2, 8871.306, 8871.409, 8872.42, 8873.473, 8873.946, 8874.785, 8874.796, 8875.572, 8875.825, 8876.63, 8877.586, 8877.834, 8878.124, 8878.321, 8881.404, 8885.192, 8885.719, 8887.286, 8887.666, 8887.973, 8888.466, 8889.155, 8890.846, 8892.769, 8892.984, 8893.208, 8893.454, 8894.081, 8894.463, 8897.287, 8898.147, 8898.337, 8899.369, 8899.655, 8899.928, 8901.495, 8903.613, 8905.26, 8905.304, 8905.583, 8905.699, 8906.194, 8907.31, 8908.942, 8914.972, 8916.375, 8917.169, 8919.179, 8919.923, 8920.032, 8920.082, 8920.506, 8921.055, 8921.553, 8922.399, 8922.782, 8923.235, 8924.027, 8924.632, 8925.066, 8925.32, 8926.1, 8926.469, 8926.988, 8932.16, 8935.662, 8935.986, 8936.498, 8937.462, 8937.635, 8938.458, 8941.338, 8941.831, 8941.947, 8943.601, 8944.598, 8945.016, 8945.025, 8945.086, 8946.675, 8946.91, 8948.038, 8948.143, 8948.224, 8950.578, 8951.295, 8952.013, 8953.039, 8953.796, 8955.117, 8955.728, 8957.84, 8958.301, 8958.338, 8958.365, 8960.718, 8960.837, 8961.103, 8964.608, 8967.234, 8967.585, 8967.621, 8968.192, 8973.18, 8974.166, 8974.876, 8975.442, 8976.152, 8978.15, 8978.557, 8979.714, 8980.073, 8980.44, 8982.386, 8983.094, 8984.003, 8986.217, 8986.333, 8986.802, 8987.405, 8987.547, 8987.679, 8987.934, 8991.401, 8991.57, 8992.77, 8995.994, 8997.03, 8999.851, 9001.253, 9003.229, 9004.33, 9005.983, 9010.124, 9013.264, 9014.797, 9015.122, 9019.665, 9020.452, 9020.51, 9021.544, 9024.228, 9025.389, 9025.61, 9026.539, 9026.674, 9027.946, 9030.255, 9033.389, 9033.484, 9033.508, 9033.658, 9034.025, 9034.775, 9034.822, 9035.649, 9035.893, 9036.459, 9037.201, 9037.66, 9040.108, 9040.296, 9040.919, 9041.215, 9042.34, 9042.599, 9043.312, 9043.834, 9047.317, 9047.778, 9049.121, 9050.647, 9051.192, 9051.661, 9052.581, 9052.703, 9053.156, 9053.692, 9055.059, 9056.29, 9056.55, 9060.868, 9060.912, 9061.235, 9061.258, 9061.534, 9064.661, 9066.766, 9067.443, 9068.033, 9068.582, 9069.269, 9069.368, 9069.639, 9070.408, 9071.245, 9071.344, 9071.908, 9073.027, 9073.533, 9073.972, 9074.209, 9074.412, 9075.601, 9075.654, 9075.733, 9076.348, 9079.057, 9080.338, 9080.413, 9080.512, 9080.551, 9081.329, 9082.217, 9082.342, 9084.208, 9085.284, 9085.393, 9088.557, 9090.459, 9091.534, 9092.62, 9092.662, 9093.082, 9096.5, 9096.758, 9098.01, 9101.066, 9103.051, 9103.148, 9104.543, 9104.854, 9108.774, 9109.09, 9109.444, 9109.922, 9110.209, 9110.561, 9111.708, 9111.709, 9112.782, 9113.296, 9113.995, 9114.647, 9115.036, 9116.668, 9116.931, 9117.617, 9118.033, 9119.685, 9120.015, 9121.456, 9122.13, 9122.407, 9122.616, 9122.783, 9124.36, 9125.6, 9125.724, 9125.77, 9126.202, 9127.702, 9127.886, 9128.663, 9129.549, 9129.744, 9129.744, 9130.059, 9130.433, 9131.404, 9131.671, 9132.116, 9132.363, 9132.501, 9132.544, 9132.743, 9135.037, 9135.567, 9136.17, 9139.54, 9139.587, 9141.264, 9141.401, 9142.542, 9142.59, 9143.438, 9144.118, 9145.278, 9146.696, 9146.815, 9147.378, 9147.429, 9147.665, 9148.26, 9148.668, 9148.859, 9149.653, 9150.311, 9151.173, 9152.684, 9153.164, 9153.604, 9153.672, 9153.749, 9154.79, 9155.404, 9155.825, 9156.959, 9158.669, 9158.669, 9160.227, 9161.423, 9163.326, 9163.342, 9164.043, 9165.139, 9165.508, 9166.118, 9166.331, 9166.378, 9166.417, 9166.474, 9166.71, 9167.277, 9167.403, 9167.717, 9167.964, 9168.292, 9168.331, 9168.671, 9169.591, 9169.851, 9170.767, 9170.926, 9171.748, 9173.921, 9174.271, 9175.056, 9175.057, 9175.74, 9176.074, 9176.156, 9176.862, 9179.152, 9179.329, 9180.1, 9180.55, 9181.051, 9182.168, 9183.237, 9183.472, 9183.521, 9183.906, 9184.268, 9185.154, 9185.382, 9185.7, 9185.811, 9185.992, 9186.001, 9186.932, 9186.998, 9187.653, 9188.398, 9189.01, 9189.105, 9189.715, 9190.505, 9191.353, 9192.634, 9192.692, 9192.98, 9193.296, 9193.384, 9193.77, 9195.047, 9195.509, 9196.102, 9196.602, 9196.721, 9196.855, 9197.044, 9197.146, 9198.329, 9198.418, 9198.668, 9199.072, 9199.208, 9199.638, 9200.027, 9200.473, 9202.116, 9202.975, 9203.09, 9204.469, 9204.473, 9204.68, 9205.442, 9205.985, 9206.415, 9206.628, 9206.744, 9206.875, 9207.009, 9207.679, 9207.973, 9208.141, 9209.382, 9209.665, 9209.669, 9209.706, 9210.558, 9210.765, 9210.984, 9213.008, 9213.625, 9214.667, 9214.69, 9214.692, 9214.926, 9215.23, 9215.27, 9215.7, 9215.773, 9216.661, 9218.275, 9219.032, 9219.65, 9219.94, 9220.238, 9220.619, 9220.869, 9220.926, 9221.212, 9221.296, 9222.426, 9222.507, 9223.298, 9223.729, 9223.961, 9223.97, 9224.201, 9224.374, 9224.605, 9224.958, 9225.369, 9226.363, 9226.561, 9226.591, 9226.923, 9227.056, 9227.222, 9228.035, 9229.085, 9229.429, 9229.565, 9230.075, 9230.373, 9230.684, 9231.281, 9231.984, 9232.021, 9232.149, 9232.48, 9233.162, 9233.183, 9233.373, 9233.738, 9234.577, 9234.722, 9235.476, 9235.606, 9235.795, 9236.836, 9236.962, 9237.432, 9238.246, 9238.569, 9239.031, 9239.706, 9239.977, 9240.172, 9240.218, 9241.914, 9242.323, 9242.34, 9242.728, 9243.034, 9243.049, 9244.055, 9244.146, 9244.637, 9244.919, 9245.229, 9245.438, 9245.75, 9245.794, 9245.954, 9246.491, 9246.612, 9246.889, 9247.139, 9247.261, 9247.299, 9247.583, 9247.655, 9247.797, 9248.574, 9248.618, 9248.67, 9248.861, 9248.921, 9249.201, 9249.357, 9249.629, 9250.176, 9250.27, 9250.442, 9250.479, 9250.56, 9251.063, 9251.366, 9251.485, 9251.93, 9252.081, 9252.088, 9252.745, 9252.879, 9252.928, 9252.942, 9254.748, 9254.801, 9254.811, 9255.21, 9255.588, 9255.928, 9256.383, 9256.776, 9257.151, 9257.38, 9258.038, 9258.352, 9258.765, 9259.748, 9259.956, 9260.042, 9260.066, 9260.121, 9260.181, 9260.24, 9260.279, 9260.852, 9261.424, 9261.909, 9262.055, 9262.081, 9262.268, 9263.02, 9263.222, 9263.471, 9263.702, 9263.84, 9264.407, 9264.469, 9264.806, 9265.149, 9265.187, 9265.852, 9266.097, 9266.525, 9266.549, 9266.555, 9266.786, 9267.245, 9267.324, 9267.818, 9267.884, 9269.654, 9269.857, 9270.231, 9270.364, 9270.415, 9270.563, 9270.602, 9271.035, 9271.2, 9271.267, 9271.467, 9271.583, 9271.778, 9271.854, 9272.03, 9272.582, 9272.637, 9272.693, 9272.835, 9272.924, 9273.321, 9273.525, 9273.839, 9274.182, 9274.297, 9274.811, 9274.87, 9276.724, 9277.023, 9277.049, 9277.432, 9277.849, 9277.898, 9278.222, 9278.949, 9278.988, 9279.947, 9280.108, 9280.344, 9280.435, 9281.715, 9281.894, 9282.201, 9282.268, 9282.345, 9282.437, 9282.601, 9282.83, 9282.908, 9283.179, 9283.441, 9283.929, 9284.083, 9285.46, 9285.682, 9285.948, 9286.029, 9286.044, 9286.083, 9286.35, 9287.271, 9287.824, 9287.957, 9288.131, 9288.197, 9288.208, 9288.237, 9288.306, 9288.309, 9288.614, 9289.316, 9289.411, 9289.414, 9289.562, 9289.727, 9289.77, 9290.139, 9290.159, 9290.653, 9290.802, 9290.973, 9291.046, 9291.465, 9291.99, 9292.018, 9292.12, 9292.129, 9292.146, 9292.43, 9293.247, 9293.524, 9293.723, 9293.969, 9294.03, 9294.157, 9294.633, 9294.682, 9294.783, 9295.366, 9295.542, 9296.297, 9296.796, 9297.351, 9297.484, 9297.545, 9297.808, 9297.962, 9298.15, 9298.622, 9298.792, 9299.079, 9299.324, 9299.478, 9299.746, 9299.775, 9300.552, 9301.187, 9301.277, 9301.443, 9302.014, 9302.151, 9302.197, 9302.509, 9302.67, 9302.716, 9302.775, 9303.042, 9303.083, 9303.182, 9303.866, 9304.722, 9304.745, 9305.571, 9307.613, 9308.448, 9308.563, 9309.1, 9309.399, 9309.874, 9310.025, 9310.42, 9310.545, 9310.63, 9310.805, 9310.946, 9310.991, 9311.172, 9311.266, 9311.513, 9311.544, 9311.968, 9312.073, 9312.216, 9312.225, 9312.463, 9312.672, 9312.951, 9313.153, 9313.168, 9313.514, 9313.673, 9314.672, 9314.756, 9315.526, 9315.598, 9315.605, 9316.714, 9316.89, 9317.068, 9317.473, 9317.549, 9317.891, 9318.067, 9318.532, 9318.557, 9318.972, 9319.109, 9319.957, 9320.145, 9320.715, 9320.876, 9320.95, 9321.986, 9322.532, 9322.682, 9322.743, 9322.769, 9322.986, 9323.018, 9323.395, 9323.614, 9324.185, 9324.521, 9324.723, 9325.423, 9325.51, 9325.943, 9326.04, 9326.23, 9326.426, 9326.432, 9326.464, 9326.55, 9326.572, 9326.735, 9326.935, 9327.411, 9327.674, 9327.675, 9327.769, 9327.911, 9328.233, 9328.299, 9328.833, 9328.866, 9329.143, 9329.18, 9329.235, 9329.497, 9330.088, 9330.172, 9330.319, 9330.326, 9330.336, 9330.771, 9330.943, 9331.085, 9331.197, 9332.512, 9332.554, 9332.649, 9332.692, 9332.869, 9334.003, 9334.011, 9334.259, 9334.471, 9334.609, 9334.842, 9335.007, 9335.477, 9335.553, 9335.793, 9336.631, 9337.033, 9337.229, 9337.381, 9337.558, 9337.578, 9337.706, 9339.063, 9339.238, 9339.28, 9339.589, 9339.981, 9340.091, 9340.208, 9340.434, 9340.51, 9340.562, 9341.214, 9341.421, 9341.673, 9342.141, 9342.454, 9342.94, 9343.188, 9343.331, 9343.693, 9344.002, 9344.09, 9344.119, 9344.123, 9344.3, 9344.377, 9345.024, 9345.362, 9345.474, 9345.733, 9345.796, 9346.102, 9346.237, 9346.344, 9346.375, 9347.163, 9347.275, 9347.685, 9347.795, 9347.942, 9348.29, 9348.433, 9348.52, 9348.928, 9349.172, 9349.306, 9349.451, 9350.804, 9350.976, 9351.177, 9352.031, 9352.786, 9352.945, 9353.003, 9353.577, 9354.037, 9354.251, 9354.882, 9354.888, 9355.461, 9355.838, 9356.287, 9356.38, 9356.684, 9356.696, 9357.851, 9357.966, 9358.037, 9358.162, 9358.279, 9358.594, 9358.819, 9359.012, 9359.101, 9359.288, 9359.71, 9359.766, 9359.821, 9359.836, 9360.357, 9360.842, 9360.853, 9361.281, 9361.411, 9362.663, 9362.974, 9363.02, 9363.169, 9363.785, 9363.822, 9363.859, 9363.919, 9363.968, 9364.415, 9364.433, 9365.117, 9365.127, 9365.15, 9365.27, 9365.42, 9365.51, 9365.772, 9366.171, 9366.446, 9366.569, 9366.726, 9366.786, 9367.778, 9367.982, 9368.45, 9368.586, 9368.636, 9368.792, 9369.003, 9369.03, 9369.057, 9369.431, 9369.479, 9369.482, 9369.502, 9369.575, 9369.648, 9369.775, 9370.482, 9370.797, 9370.92, 9370.971, 9371.169, 9371.858, 9372.381, 9372.534, 9372.717, 9372.756, 9373.697, 9373.822, 9373.888, 9373.949, 9374.127, 9374.179, 9374.505, 9374.755, 9374.861, 9374.916, 9374.948, 9374.978, 9375.087, 9375.494, 9375.597, 9376.13, 9376.265, 9378.445, 9378.578, 9378.762, 9379.068, 9379.202, 9379.206, 9379.355, 9379.962, 9380.281, 9380.556, 9380.865, 9381.25, 9381.376, 9381.458, 9381.777, 9381.991, 9383.078, 9383.105, 9383.777, 9383.95, 9384.32, 9384.65, 9385.226, 9385.285, 9385.605, 9385.9, 9386.251, 9386.403, 9386.446, 9386.877, 9387.39, 9387.687, 9387.939, 9388.3, 9388.301, 9388.384, 9389.135, 9389.271, 9389.423, 9389.439, 9389.704, 9390.71, 9392.057, 9392.872, 9392.975, 9393.586, 9394.299, 9394.682, 9394.754, 9394.787, 9394.999, 9395.509, 9395.603, 9395.804, 9396.084, 9397.27, 9397.847, 9398.766, 9398.869, 9398.966, 9399.098, 9399.18, 9399.279, 9399.565, 9399.732, 9400.001, 9400.033, 9400.382, 9400.782, 9401.295, 9401.672, 9401.759, 9401.965, 9402.501, 9402.599, 9402.7, 9403.45, 9403.598, 9403.63, 9404.053, 9404.316, 9404.536, 9405.365, 9406.116, 9406.182, 9406.802, 9406.838, 9408.12, 9408.848, 9409.898, 9409.964, 9410.025, 9410.18, 9410.385, 9410.451, 9410.649, 9411.072, 9412.267, 9412.601, 9412.891, 9413.116, 9413.164, 9413.198, 9413.223, 9413.292, 9413.551, 9413.675, 9413.96, 9414.653, 9414.698, 9414.746, 9415.275, 9415.756, 9415.768, 9415.922, 9416.304, 9416.403, 9416.496, 9416.551, 9416.87, 9416.893, 9416.949, 9417.057, 9417.168, 9417.275, 9418.156, 9418.775, 9418.78, 9418.891, 9419.054, 9419.247, 9419.957, 9420.593, 9421.139, 9422.035, 9422.184, 9422.83, 9423.185, 9423.51, 9423.537, 9423.698, 9424.427, 9424.535, 9424.659, 9425.021, 9425.407, 9425.99, 9426.167, 9426.315, 9426.403, 9426.981, 9427.291, 9427.378, 9427.814, 9428.834, 9429.163, 9429.2, 9429.271, 9429.541, 9430.17, 9430.256, 9430.441, 9431.012, 9431.292, 9431.744, 9431.772, 9432.133, 9432.395, 9433.202, 9433.504, 9433.9, 9434.045, 9434.112, 9434.32, 9435.302, 9435.393, 9435.663, 9435.856, 9436.54, 9436.64, 9436.799, 9437.544, 9438.073, 9438.182, 9438.882, 9439.204, 9439.417, 9439.947, 9440.453, 9441.534, 9441.655, 9442.333, 9443.68, 9445.016, 9445.501, 9445.914, 9446.165, 9446.478, 9446.804, 9447.367, 9447.44, 9447.721, 9448.032, 9448.172, 9448.775, 9449.237, 9449.237, 9449.438, 9449.687, 9449.883, 9450.09, 9450.256, 9450.395, 9450.454, 9450.455, 9450.547, 9450.791, 9450.922, 9450.937, 9451.691, 9451.892, 9452.76, 9453.289, 9453.352, 9453.502, 9454.213, 9454.377, 9455.131, 9455.143, 9455.51, 9456.537, 9457.11, 9457.366, 9457.401, 9457.586, 9457.831, 9459.049, 9459.604, 9460.069, 9460.117, 9460.59, 9462.213, 9462.416, 9462.948, 9462.963, 9463.874, 9464.804, 9465.002, 9465.556, 9465.624, 9466.453, 9466.609, 9466.65, 9467.088, 9467.507, 9467.861, 9467.864, 9468.108, 9468.704, 9468.719, 9470.056, 9471.625, 9471.683, 9472.021, 9472.067, 9472.086, 9472.137, 9472.318, 9472.432, 9472.77, 9473.718, 9474.017, 9474.341, 9475.036, 9475.12, 9475.271, 9475.612, 9476.195, 9476.614, 9477.12, 9477.545, 9478.397, 9478.448, 9478.718, 9479.946, 9480.097, 9480.142, 9480.546, 9480.781, 9481.965, 9482.177, 9482.442, 9483.407, 9484.096, 9484.957, 9485.016, 9487.401, 9487.537, 9487.71, 9487.755, 9488.13, 9489.207, 9490.263, 9490.978, 9491.262, 9491.369, 9491.79, 9491.974, 9492.555, 9492.829, 9493.082, 9493.468, 9493.987, 9494.017, 9494.695, 9494.894, 9495.708, 9495.814, 9496.145, 9496.281, 9496.919, 9496.977, 9497.524, 9497.954, 9498.357, 9499.402, 9500.23, 9500.869, 9500.904, 9501.204, 9501.322, 9501.376, 9501.927, 9503.336, 9504.044, 9507.11, 9507.225, 9507.408, 9507.733, 9508.348, 9509.119, 9510.275, 9511.758, 9511.949, 9511.986, 9512.527, 9512.882, 9512.976, 9513.956, 9514.036, 9515.487, 9516.262, 9516.917, 9519.264, 9519.739, 9522.06, 9522.321, 9522.454, 9522.605, 9522.886, 9523.461, 9524.281, 9524.825, 9524.867, 9525.135, 9526.491, 9526.862, 9526.96, 9527.053, 9527.198, 9527.305, 9527.772, 9528.087, 9528.25, 9528.395, 9529.452, 9530.723, 9531.505, 9531.544, 9533.638, 9533.837, 9534.358, 9535.133, 9535.294, 9536.798, 9538.335, 9539.327, 9540.115, 9540.259, 9540.667, 9542.175, 9543.276, 9543.314, 9543.657, 9543.666, 9543.827, 9544.698, 9544.865, 9545.259, 9546.456, 9546.519, 9547.38, 9547.805, 9547.906, 9548.134, 9549.457, 9549.927, 9551.446, 9551.796, 9551.927, 9552.934, 9553.265, 9553.38, 9556.401, 9556.497, 9556.974, 9557.405, 9557.663, 9559.674, 9560.336, 9560.793, 9561.001, 9561.192, 9561.404, 9561.657, 9562.679, 9563.32, 9564.711, 9564.777, 9565.44, 9566.454, 9567.737, 9569.126, 9571.84, 9572.612, 9573.604, 9573.724, 9574.537, 9574.827, 9575.429, 9576.285, 9576.689, 9576.876, 9577.485, 9578.299, 9579.301, 9580.612, 9581.432, 9582.049, 9583.975, 9584.247, 9584.417, 9585.696, 9586.847, 9586.849, 9586.965, 9587.691, 9587.705, 9589.177, 9590.339, 9593.932, 9593.957, 9593.993, 9594.142, 9595.143, 9596.354, 9596.71, 9600.61, 9600.968, 9602.79, 9603.052, 9605.989, 9606.287, 9606.454, 9606.642, 9609.579, 9610.453, 9610.576, 9612.36, 9615.94, 9617.223, 9618.991, 9619.167, 9619.602, 9620.621, 9621.065, 9622.187, 9622.649, 9623.807, 9624.056, 9625.255, 9625.94, 9627.567, 9628.583, 9629.907, 9629.914, 9632.384, 9633.597, 9634.675, 9634.921, 9635.028, 9636.585, 9637.772, 9638.513, 9638.893, 9640.013, 9643.623, 9646.439, 9646.684, 9651.582, 9653.496, 9656.38, 9661.627, 9661.683, 9661.765, 9662.214, 9662.531, 9663.296, 9663.4, 9668.899, 9672.659, 9673.032, 9674.395, 9675.159, 9675.741, 9676.196, 9677.29, 9677.37, 9680.682, 9681.079, 9682.429, 9683.889, 9684.066, 9685.029, 9686.087, 9689.615, 9691.906, 9694.838, 9698.453, 9701.702, 9702.083, 9702.371, 9705.308, 9710.668, 9712.496, 9713.094, 9713.344, 9714.373, 9715.991, 9718.212, 9720.558, 9722.276, 9728.998, 9730.946, 9733.935, 9734.756, 9735.816, 9739.965, 9740.528, 9741.837, 9742.831, 9743.932, 9749.612, 9750.617, 9754.271, 9755.117, 9757.456, 9760.618, 9761.664, 9762.598, 9763.195, 9763.214, 9763.476, 9764.666, 9765.122, 9766.804, 9773.663, 9774.682, 9775.322, 9781.157, 9781.378, 9784.802, 9785.353, 9785.402, 9785.637, 9804.225, 9807.672, 9809.312, 9811.809, 9812.683, 9813.029, 9813.432, 9829.637, 9832.407, 9833.675, 9839.632, 9847.797, 9856.82, 9872.227, 9874.196, 9878.993, 9880.177, 9888.797, 9896.484, 9966.732, 9974.945, 9975.649, 9985.898, 9987.057, 10003.059, 10015.332, 10018.241, 10020.692, 10026.655, 10034.493, 10035.227, 10053.858, 10074.233, 10074.683, 10089.951, 10127.687, 10128.548, 10172.173, 10190.238, 10197.682, 10231.359, 10302.484, 10336.603, 10343.258, 10429.778, 10453.099, 10480.488, 10593.478, 10611.848, 10661.347, 10663.428, 10725.71, 10762.97, 10781.568, 10786.173, 10798.762, 10800.497, 10828.792, 10830.015, 10839.734, 10840.38, 10849.656, 10861.447, 10870.301, 10876.048, 10879.21, 10879.299, 10884.895, 10891.527, 10894.572, 10894.958, 10895.714, 10897.049, 10897.518, 10906.812, 10912.328, 10912.822, 10919.887, 10926.719, 10937.122, 10949.805, 10950.745, 10951.124, 10952.755, 10953.569, 10956.478, 10960.473, 10965.886, 10968.295, 10974.225, 10976.594, 10987.598, 11002.757, 11004.345, 11013.312, 11013.425, 11038.475, 11041.196, 11042.831, 11047.24, 11049.563, 11062.117, 11088.099, 11088.758, 11088.968, 11091.977, 11092.48, 11104.122, 11110.102, 11119.126, 11120.779, 11125.986, 11126.452, 11153.048, 11154.646, 11156.174, 11167.809, 11168.893, 11171.891, 11173.686, 11175.158, 11180.677, 11182.773, 11186.632, 11189.138, 11189.314, 11193.0, 11206.029, 11221.782, 11223.566, 11225.555, 11232.365, 11238.979, 11242.332, 11245.022, 11245.549, 11247.427, 11247.608, 11256.311, 11258.286, 11258.597, 11261.375, 11270.632, 11270.949, 11273.645, 11278.142, 11285.286, 11286.169, 11293.98, 11294.782, 11297.953, 11304.389, 11305.251, 11306.566, 11310.77, 11317.254, 11326.455, 11337.465, 11340.325, 11342.72, 11351.598, 11355.942, 11357.137, 11360.389, 11360.512, 11364.82, 11366.249, 11367.326, 11373.541, 11381.493, 11384.22, 11384.638, 11386.536, 11392.358, 11396.151, 11399.889, 11400.804, 11404.101, 11406.724, 11414.576, 11422.279, 11426.385, 11433.841, 11435.745, 11460.088, 11461.459, 11461.715, 11466.164, 11472.655, 11481.689, 11482.22, 11483.72, 11487.392, 11491.488, 11502.911, 11503.477, 11504.007, 11505.848, 11507.458, 11516.562, 11519.981, 11520.371, 11521.817, 11522.893, 11532.812, 11535.397, 11536.344, 11544.84, 11545.744, 11556.761, 11567.07, 11570.737, 11582.596, 11589.116, 11593.994, 11595.047, 11596.637, 11600.0, 11603.934, 11606.977, 11614.501, 11619.652, 11623.6, 11625.71, 11641.328, 11642.855, 11661.139, 11672.16, 11677.837, 11677.976, 11687.36, 11687.408, 11689.618, 11690.146, 11691.317, 11701.976, 11708.098, 11713.333, 11727.494, 11728.28, 11738.539, 11739.122, 11744.801, 11748.388, 11755.306, 11775.798, 11778.611, 11803.725, 11804.697, 11849.06, 11857.48, 11862.194, 11863.442, 11872.825, 11903.843, 11907.186, 11942.583, 11949.081, 12171.969, 12176.787, 12271.898, 12293.288, 12299.088, 12310.313, 12313.459, 12318.469, 12318.598, 12333.851, 12337.618, 12341.772, 12350.027, 12356.774, 12360.882, 12371.251, 12378.934, 12382.031, 12383.841, 12387.465, 12392.103, 12392.498, 12393.272, 12397.904, 12410.185, 12411.696, 12413.292, 12413.383, 12414.005, 12416.894, 12421.223, 12421.963, 12422.65, 12424.808, 12428.842, 12436.97, 12439.154, 12439.811, 12440.158, 12443.599, 12443.779, 12443.887, 12444.138, 12447.207, 12451.267, 12453.322, 12455.418, 12456.091, 12456.198, 12460.551, 12461.332, 12465.411, 12467.056, 12468.063, 12468.387, 12469.131, 12469.162, 12477.643, 12486.629, 12487.827, 12488.741, 12489.977, 12491.559, 12493.2, 12494.773, 12495.02, 12495.627, 12498.166, 12499.318, 12499.343, 12501.326, 12502.528, 12506.071, 12506.876, 12508.818, 12510.603, 12513.304, 12513.777, 12517.917, 12518.145, 12519.737, 12520.282, 12520.65, 12523.031, 12523.092, 12526.12, 12528.646, 12528.696, 12529.528, 12529.632, 12529.838, 12529.995, 12531.36, 12531.467, 12534.829, 12534.976, 12535.659, 12543.955, 12546.455, 12547.797, 12548.082, 12551.473, 12552.236, 12552.423, 12554.084, 12554.578, 12555.279, 12555.376, 12556.719, 12557.904, 12559.61, 12560.063, 12560.888, 12561.077, 12562.262, 12562.401, 12564.709, 12564.876, 12568.181, 12568.543, 12570.291, 12570.854, 12571.376, 12576.011, 12581.884, 12584.924, 12585.801, 12586.046, 12586.567, 12590.745, 12591.266, 12591.829, 12592.39, 12593.78, 12594.095, 12594.635, 12595.461, 12595.586, 12596.582, 12597.92, 12600.209, 12601.847, 12602.622, 12604.603, 12607.25, 12611.756, 12614.997, 12616.76, 12621.417, 12628.393, 12631.124, 12632.759, 12633.209, 12639.003, 12639.655, 12639.71, 12641.663, 12644.493, 12644.998, 12645.137, 12645.253, 12645.701, 12647.384, 12648.819, 12648.826, 12651.256, 12654.277, 12654.874, 12656.092, 12658.619, 12658.929, 12660.81, 12662.632, 12663.86, 12664.905, 12664.907, 12666.176, 12666.645, 12671.885, 12672.23, 12675.336, 12675.612, 12678.793, 12686.403, 12686.558, 12689.844, 12695.827, 12697.78, 12698.523, 12699.51, 12704.504, 12708.397, 12711.93, 12713.65, 12715.746, 12716.794, 12719.657, 12720.376, 12720.447, 12725.748, 12725.979, 12730.44, 12732.347, 12735.493, 12737.991, 12740.318, 12743.888, 12744.872, 12755.554, 12755.757, 12757.086, 12757.817, 12762.26, 12763.58, 12773.644, 12780.279, 12783.338, 12783.495, 12786.701, 12787.766, 12789.485, 12791.34, 12795.198, 12800.076, 12802.186, 12813.62, 12814.752, 12815.149, 12817.631, 12822.621, 12826.817, 12829.013, 12840.797, 12851.843, 12855.352, 12855.957, 12858.386, 12861.075, 12861.624, 12861.852, 12863.844, 12870.909, 12874.485, 12876.88, 12882.297, 12885.216, 12888.948, 12898.922, 12904.187, 12904.705, 12908.924, 12915.921, 12918.744, 12921.134, 12922.968, 12923.416, 12925.744, 12928.72, 12930.217, 12931.357, 12934.334, 12935.578, 12937.378, 12939.572, 12939.917, 12944.374, 12944.502, 12946.51, 12947.266, 12950.281, 12952.074, 12957.601, 12958.238, 12962.124, 12962.951, 12964.277, 12964.562, 12967.534, 12968.058, 12968.241, 12971.381, 12977.222, 12978.928, 12980.907, 12981.298, 12982.117, 12983.854, 12990.389, 12992.469, 12996.221, 12997.181, 12997.32, 12997.607, 12999.63, 12999.656, 13001.531, 13001.902, 13002.346, 13002.523, 13003.193, 13010.948, 13013.262, 13013.33, 13013.816, 13018.717, 13020.192, 13024.204, 13024.776, 13027.186, 13027.784, 13028.016, 13029.936, 13031.63, 13037.944, 13038.259, 13042.541, 13050.986, 13053.023, 13061.874, 13064.412, 13064.6, 13065.067, 13067.999, 13071.497, 13072.133, 13072.922, 13073.716, 13080.005, 13082.297, 13090.346, 13090.94, 13092.704, 13092.945, 13095.583, 13096.075, 13096.195, 13098.944, 13100.257, 13100.831, 13102.931, 13108.425, 13110.649, 13111.691, 13112.357, 13113.358, 13115.999, 13119.793, 13121.06, 13123.649, 13127.155, 13131.235, 13132.453, 13134.705, 13134.82, 13137.759, 13139.648, 13151.874, 13158.62, 13181.132, 13186.116, 13187.202, 13188.305, 13192.523, 13192.898, 13194.984, 13200.498, 13201.786, 13207.713, 13209.814, 13214.822, 13219.333, 13221.419, 13223.625, 13225.81, 13234.042, 13236.77, 13236.976, 13241.412, 13247.536, 13249.462, 13254.284, 13263.046, 13268.425, 13273.524, 13280.154, 13285.482, 13286.46, 13294.139, 13307.108, 13310.429, 13316.378, 13322.843, 13325.365, 13334.477, 13338.706, 13342.91, 13345.007, 13348.363, 13358.454, 13359.193, 13359.813, 13360.795, 13364.83, 13377.531, 13384.64, 13396.234, 13408.4, 13421.519, 13434.973, 13443.996, 13465.331, 13466.799, 13478.683, 13486.482, 13505.517, 13511.413, 13518.332, 13518.558, 13538.583, 13542.131, 13542.483, 13545.033, 13549.735, 13550.4, 13583.211, 13584.414, 13621.727, 13626.907, 13636.735, 13637.945, 13638.331, 13645.186, 13651.869, 13653.933, 13665.827, 13676.143, 13678.223, 13680.983, 13682.128, 13700.744, 13708.265, 13723.958, 13743.17, 13744.688, 13754.69, 13763.022, 13768.439, 13816.996, 13821.961, 13824.214, 13825.134, 13825.312, 13874.458, 13880.92, 13897.779, 13935.642, 13942.366, 13951.351, 13957.468, 13985.178, 14015.793, 14089.342, 14104.822, 14138.673, 14246.733, 14272.909, 14532.142, 14612.245, 14668.024], 'Standard (Serverless)', STANDARD_BG);
+
+
+// Chart: Break-Even Analysis
+(function() {
+  const canvas = document.getElementById('chartBreakeven');
+  if (!canvas) return;
+  const points = [{"n": 0, "managed": 0.205275, "serverless": 0.0}, {"n": 100, "managed": 0.205295, "serverless": 0.067345}, {"n": 200, "managed": 0.205315, "serverless": 0.134691}, {"n": 300, "managed": 0.205335, "serverless": 0.202036}, {"n": 400, "managed": 0.205355, "serverless": 0.269381}, {"n": 500, "managed": 0.205375, "serverless": 0.336727}, {"n": 600, "managed": 0.205395, "serverless": 0.404072}, {"n": 700, "managed": 0.205415, "serverless": 0.471417}, {"n": 800, "managed": 0.205435, "serverless": 0.538763}, {"n": 900, "managed": 0.205455, "serverless": 0.606108}, {"n": 1000, "managed": 0.205475, "serverless": 0.673454}, {"n": 1100, "managed": 0.205495, "serverless": 0.740799}, {"n": 1200, "managed": 0.205515, "serverless": 0.808144}, {"n": 1300, "managed": 0.205535, "serverless": 0.87549}, {"n": 1400, "managed": 0.205555, "serverless": 0.942835}, {"n": 1500, "managed": 0.205575, "serverless": 1.01018}, {"n": 1600, "managed": 0.205595, "serverless": 1.077526}, {"n": 1700, "managed": 0.205615, "serverless": 1.144871}, {"n": 1800, "managed": 0.205635, "serverless": 1.212216}, {"n": 1900, "managed": 0.205655, "serverless": 1.279562}, {"n": 2000, "managed": 0.205675, "serverless": 1.346907}, {"n": 2100, "managed": 0.205695, "serverless": 1.414252}, {"n": 2200, "managed": 0.205715, "serverless": 1.481598}, {"n": 2300, "managed": 0.205735, "serverless": 1.548943}, {"n": 2400, "managed": 0.205755, "serverless": 1.616289}, {"n": 2500, "managed": 0.205775, "serverless": 1.683634}, {"n": 2600, "managed": 0.205795, "serverless": 1.750979}, {"n": 2700, "managed": 0.205815, "serverless": 1.818325}, {"n": 2800, "managed": 0.205835, "serverless": 1.88567}, {"n": 2900, "managed": 0.205855, "serverless": 1.953015}, {"n": 3000, "managed": 0.205875, "serverless": 2.020361}, {"n": 3100, "managed": 0.205895, "serverless": 2.087706}, {"n": 3200, "managed": 0.205915, "serverless": 2.155051}, {"n": 3300, "managed": 0.205935, "serverless": 2.222397}, {"n": 3400, "managed": 0.205955, "serverless": 2.289742}, {"n": 3500, "managed": 0.205975, "serverless": 2.357087}, {"n": 3600, "managed": 0.205995, "serverless": 2.424433}, {"n": 3700, "managed": 0.206015, "serverless": 2.491778}, {"n": 3800, "managed": 0.206035, "serverless": 2.559124}, {"n": 3900, "managed": 0.206055, "serverless": 2.626469}, {"n": 4000, "managed": 0.206075, "serverless": 2.693814}, {"n": 4100, "managed": 0.206095, "serverless": 2.76116}, {"n": 4200, "managed": 0.206115, "serverless": 2.828505}, {"n": 4300, "managed": 0.206135, "serverless": 2.89585}, {"n": 4400, "managed": 0.206155, "serverless": 2.963196}, {"n": 4500, "managed": 0.206175, "serverless": 3.030541}, {"n": 4600, "managed": 0.206195, "serverless": 3.097886}, {"n": 4700, "managed": 0.206215, "serverless": 3.165232}, {"n": 4800, "managed": 0.206235, "serverless": 3.232577}, {"n": 4900, "managed": 0.206255, "serverless": 3.299922}, {"n": 5000, "managed": 0.206275, "serverless": 3.367268}];
+  const labels = points.map(p => p.n);
+  const managedData = points.map(p => p.managed);
+  const serverlessData = points.map(p => p.serverless);
+  const breakEvenN = 304;
+
+  new Chart(canvas, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Managed (EC2 + 15% fee + requests)",
+          data: managedData,
+          borderColor: MANAGED_COLOR,
+          backgroundColor: "rgba(0,104,181,0.05)",
+          fill: true,
+          tension: 0.1,
+          pointRadius: 0,
+          borderWidth: 2,
+        },
+        {
+          label: "Serverless (GB-sec + requests)",
+          data: serverlessData,
+          borderColor: STANDARD_COLOR,
+          backgroundColor: "rgba(108,117,125,0.05)",
+          fill: true,
+          tension: 0.1,
+          pointRadius: 0,
+          borderWidth: 2,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: "top" },
+        annotation: {
+          annotations: {
+            breakEvenLine: {
+              type: "line",
+              xMin: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - breakEvenN) < Math.abs(prev - breakEvenN) ? curr : prev)),
+              xMax: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - breakEvenN) < Math.abs(prev - breakEvenN) ? curr : prev)),
+              borderColor: "#DC3545",
+              borderWidth: 2,
+              borderDash: [6, 4],
+              label: {
+                display: true,
+                content: "Break-even: " + breakEvenN.toLocaleString() + " img/hr",
+                position: "start",
+                backgroundColor: "#DC3545",
+                color: "#fff",
+                font: { size: 11 }
+              }
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: "Images per Hour" },
+          ticks: {
+            callback: function(val) { return labels[val] ? labels[val].toLocaleString() : ""; },
+            maxTicksLimit: 10
+          }
+        },
+        y: {
+          beginAtZero: true,
+          title: { display: true, text: "Cost per Hour (USD)" },
+          ticks: { callback: function(val) { return "$" + val.toFixed(4); } }
+        }
+      }
+    }
+  });
+})();
+
+</script>
+</body>
+</html>
