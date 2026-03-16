@@ -68,31 +68,31 @@ variable "output_bucket_name" {
 variable "inference_iterations" {
   description = "Number of inference repeats per sampled-frame batch and instance. Higher values amplify AMX compute advantage."
   type        = number
-  default     = 40
+  default     = 6
 }
 
 variable "batch_size" {
   description = "Number of sampled video frames per forward pass. ViT-B/16 supports dynamic batching via model.reshape."
   type        = number
-  default     = 8
+  default     = 4
 }
 
 variable "num_instances" {
   description = "Number of concurrent inference instances (threads). Set to match vCPU count of the backing EC2 instance for full utilisation."
   type        = number
-  default     = 4
+  default     = 2
 }
 
 variable "frame_stride" {
   description = "Decode every Nth frame from the transcoded video for ViT inference."
   type        = number
-  default     = 4
+  default     = 16
 }
 
 variable "max_frames" {
   description = "Maximum number of sampled frames analyzed per video."
   type        = number
-  default     = 192
+  default     = 32
 }
 
 variable "transcode_preset" {
@@ -104,5 +104,5 @@ variable "transcode_preset" {
 variable "transcode_crf" {
   description = "FFmpeg CRF value for H.264 quality (lower means higher quality)."
   type        = number
-  default     = 28
+  default     = 30
 }

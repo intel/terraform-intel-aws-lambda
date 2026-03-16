@@ -114,15 +114,43 @@ def _load_model():
         ppp.input().model().set_layout(Layout("NCHW"))
         model = ppp.build()
 
-        # Throughput-centric config for batched + multi-instance inference.
-        config = {
-            "PERFORMANCE_HINT": "THROUGHPUT",
-            "NUM_STREAMS": str(max(NUM_INSTANCES, 1)),
-            "INFERENCE_PRECISION_HINT": "i8",
-            "AFFINITY": "CORE",
-            "ENABLE_CPU_PINNING": "YES",
-        }
-        _compiled_model = core.compile_model(model, "CPU", config)
+        # Some OpenVINO builds reject certain CPU plugin properties.
+        # Try a tuned config first, then fall back to broadly supported keys.
+        config_attempts = [
+            {
+                "PERFORMANCE_HINT": "THROUGHPUT",
+                "NUM_STREAMS": str(max(NUM_INSTANCES, 1)),
+                "INFERENCE_PRECISION_HINT": "i8",
+                "ENABLE_CPU_PINNING": "YES",
+            },
+            {
+                "PERFORMANCE_HINT": "THROUGHPUT",
+                "NUM_STREAMS": str(max(NUM_INSTANCES, 1)),
+                "INFERENCE_PRECISION_HINT": "i8",
+            },
+            {
+                "PERFORMANCE_HINT": "THROUGHPUT",
+                "NUM_STREAMS": str(max(NUM_INSTANCES, 1)),
+            },
+            {
+                "PERFORMANCE_HINT": "THROUGHPUT",
+            },
+            {},
+        ]
+
+        last_error = None
+        for cfg in config_attempts:
+            try:
+                _compiled_model = core.compile_model(model, "CPU", cfg)
+                logger.info("Compiled OpenVINO model with config: %s", cfg)
+                last_error = None
+                break
+            except Exception as exc:
+                last_error = exc
+                logger.warning("OpenVINO compile failed with config %s: %s", cfg, exc)
+
+        if _compiled_model is None and last_error is not None:
+            raise last_error
 
         # Store device info for reporting
         try:

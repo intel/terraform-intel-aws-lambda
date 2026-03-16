@@ -60,6 +60,7 @@ DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
 DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 c7i.xlarge on-demand us-east-1
 MANAGED_INSTANCE_MGMT_FEE_PCT = 0.15  # 15% management fee on EC2 cost
 DEFAULT_MANAGED_REQUEST_RATE = 0.20 / 1_000_000  # $0.20 per 1M requests
+CANONICAL_REPORT_PATH = "benchmark_report.html"
 
 
 def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
@@ -422,6 +423,15 @@ def collect_input_paths(args):
   if not paths:
     print(f"Error: No video files found in {input_dir}")
     sys.exit(1)
+
+  if args.max_videos > 0:
+    limited = paths[:args.max_videos]
+    if len(paths) > len(limited):
+      print(
+        f"Limiting benchmark inputs to {len(limited)}/{len(paths)} videos "
+        f"(--max-videos={args.max_videos})."
+      )
+    paths = limited
   return paths
 
 
@@ -479,6 +489,10 @@ def run_benchmark(args):
 
     if is_batch:
         print(f"Batch mode: {batch_size} videos per iteration")
+    print(
+      "Run profile: "
+      f"iterations={args.iterations}, timeout={args.timeout}s, warmup={args.warmup}"
+    )
     print()
 
     # Optional warmup (absorb cold-start / EC2 provisioning latency)
@@ -499,8 +513,6 @@ def run_benchmark(args):
 
     managed_results = []
     standard_results = []
-    managed_wall_times = []
-    standard_wall_times = []
 
     for i in range(args.iterations):
         run_id = str(uuid.uuid4())[:8]
@@ -524,17 +536,14 @@ def run_benchmark(args):
                 for basename, _ in standard_uploads
             ]
 
-            # Collect results concurrently, track wall-clock time per function
-            for label, keys, store, wall_store in [
-                ("Managed ", managed_keys, managed_results, managed_wall_times),
-                ("Standard", standard_keys, standard_results, standard_wall_times),
+            # Collect results concurrently
+            for label, keys, store in [
+              ("Managed ", managed_keys, managed_results),
+              ("Standard", standard_keys, standard_results),
             ]:
-                t_start = time.time()
                 results, timed_out = wait_for_results_batch(
                     args.output_bucket, keys, timeout=args.timeout
                 )
-                wall_s = time.time() - t_start
-                wall_store.append(wall_s)
                 store.extend(results)
                 if results:
                     avgs = [r["timing_ms"].get("inference_avg_per_iteration", 0) for r in results]
@@ -542,8 +551,7 @@ def run_benchmark(args):
                     print(
                         f"  {label}: {len(results)}/{batch_size} ok  "
                         f"inference_avg={sum(avgs)/len(avgs):.1f}ms  "
-                        f"total_avg={sum(totals)/len(totals):.1f}ms  "
-                        f"wall={wall_s:.1f}s"
+                  f"total_avg={sum(totals)/len(totals):.1f}ms"
                     )
                 if timed_out:
                     print(f"  {label}: {len(timed_out)} TIMEOUTS")
@@ -555,19 +563,16 @@ def run_benchmark(args):
             managed_key = f"results/managed/test_{run_id}_result.json"
             standard_key = f"results/standard/test_{run_id}_result.json"
 
-            for label, key, store, wall_store in [
-                ("Managed ", managed_key, managed_results, managed_wall_times),
-                ("Standard", standard_key, standard_results, standard_wall_times),
+            for label, key, store in [
+              ("Managed ", managed_key, managed_results),
+              ("Standard", standard_key, standard_results),
             ]:
                 try:
-                    t_start = time.time()
                     result = wait_for_result(args.output_bucket, key, timeout=args.timeout)
-                    wall_s = time.time() - t_start
-                    wall_store.append(wall_s)
                     store.append(result)
                     avg = result["timing_ms"].get("inference_avg_per_iteration", 0)
                     total = result["timing_ms"].get("total", 0)
-                    print(f"  {label}: inference_avg={avg:.1f}ms  total={total:.1f}ms  wall={wall_s:.1f}s")
+                    print(f"  {label}: inference_avg={avg:.1f}ms  total={total:.1f}ms")
                 except TimeoutError:
                     print(f"  {label}: TIMEOUT")
 
@@ -623,8 +628,6 @@ def run_benchmark(args):
     print_results(
         managed_results, standard_results,
         batch_size=batch_size,
-        managed_wall_times=managed_wall_times,
-        standard_wall_times=standard_wall_times,
         cost=cost,
         breakeven=breakeven,
         instance_comparison=instance_comparison,
@@ -634,8 +637,6 @@ def run_benchmark(args):
         managed_results, standard_results,
         batch_size=batch_size,
         iterations=args.iterations,
-        managed_wall_times=managed_wall_times,
-        standard_wall_times=standard_wall_times,
         report_path=args.report,
         cost=cost,
         breakeven=breakeven,
@@ -648,15 +649,12 @@ def run_benchmark(args):
 # ---------------------------------------------------------------------------
 
 def print_results(managed, standard, batch_size=1,
-                  managed_wall_times=None, standard_wall_times=None,
                   cost=None, breakeven=None, instance_comparison=None):
     """Print formatted comparison table."""
     if not managed or not standard:
         print("\nInsufficient results for comparison.")
         return
 
-    managed_wall_times = managed_wall_times or []
-    standard_wall_times = standard_wall_times or []
     cost = cost or {}
 
     def avg(results, key):
@@ -728,16 +726,6 @@ def print_results(managed, standard, batch_size=1,
 
     print(f"  {'Files processed':<35} {len(managed):>14} {len(standard):>14}")
 
-    if managed_wall_times and standard_wall_times:
-        m_wall = sum(managed_wall_times)
-        s_wall = sum(standard_wall_times)
-        speedup = s_wall / m_wall if m_wall > 0 else float("inf")
-        print(f"  {'Wall-clock total (s)':<35} {m_wall:>14.1f} {s_wall:>14.1f} {speedup:>9.2f}x")
-        m_avg_wall = m_wall / len(managed_wall_times)
-        s_avg_wall = s_wall / len(standard_wall_times)
-        speedup = s_avg_wall / m_avg_wall if m_avg_wall > 0 else float("inf")
-        print(f"  {'Wall-clock avg per iteration (s)':<35} {m_avg_wall:>14.1f} {s_avg_wall:>14.1f} {speedup:>9.2f}x")
-
     print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
 
     # --- Compute cost comparison ---
@@ -796,15 +784,12 @@ def print_results(managed, standard, batch_size=1,
 # ---------------------------------------------------------------------------
 
 def generate_html_report(managed, standard, batch_size=1, iterations=5,
-                         managed_wall_times=None, standard_wall_times=None,
                          report_path="benchmark_report.html", cost=None,
                          breakeven=None, instance_comparison=None):
     """Generate a comprehensive HTML report with Chart.js graphs."""
     if not managed or not standard:
         return
 
-    managed_wall_times = managed_wall_times or []
-    standard_wall_times = standard_wall_times or []
     cost = cost or {}
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     iters = managed[0].get("inference_iterations", "?")
@@ -848,11 +833,6 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
         speedups.append(sp)
         speedup_labels.append(label)
 
-    # Per-iteration wall-clock times
-    wall_iter_labels = json.dumps([f"Iter {i+1}" for i in range(len(managed_wall_times))])
-    wall_managed = json.dumps([round(t, 2) for t in managed_wall_times])
-    wall_standard = json.dumps([round(t, 2) for t in standard_wall_times])
-
     # Distribution of per-image total times (histogram data)
     m_totals = sorted([r["timing_ms"].get("total", 0) for r in managed])
     s_totals = sorted([r["timing_ms"].get("total", 0) for r in standard])
@@ -862,9 +842,6 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
     s_total_sum = _total(standard, "total")
     m_inf_sum = _total(managed, "inference_total")
     s_inf_sum = _total(standard, "inference_total")
-    m_wall_total = round(sum(managed_wall_times), 1) if managed_wall_times else 0
-    s_wall_total = round(sum(standard_wall_times), 1) if standard_wall_times else 0
-
     # Top predictions summary
     top_preds = {}
     for r in managed:
@@ -1005,11 +982,6 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
     <div class="value speedup">{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x</div>
     <div class="sub">Avg total per video: <span class="badge badge-managed">{_avg(managed, 'total')} ms</span> vs <span class="badge badge-standard">{_avg(standard, 'total')} ms</span></div>
   </div>
-  <div class="card">
-    <h3>Wall-Clock Total</h3>
-    <div class="value">{m_wall_total}s <span style="font-size:0.9rem;color:var(--text-muted)">vs</span> {s_wall_total}s</div>
-    <div class="sub"><span class="badge badge-managed">Managed</span> vs <span class="badge badge-standard">Standard</span> &mdash; <span class="speedup">{_safe_speedup(m_wall_total, s_wall_total)}x</span></div>
-  </div>
 </div>
 
 <!-- Cost Estimation Cards -->
@@ -1066,15 +1038,6 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
   <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
 </div>
 
-<!-- Chart 4: Wall-Clock Per Iteration -->
-{"" if not managed_wall_times else f'''
-<div class="chart-card">
-  <h2>Wall-Clock Time Per Iteration ({batch_size} images each)</h2>
-  <div class="direction">&#9660; Lower is better &mdash; real-world time from upload to last result collected</div>
-  <div class="chart-wrap"><canvas id="chartWall"></canvas></div>
-</div>
-'''}
-
 <!-- Chart 5: Per-Image Total Time Distribution -->
 <div class="chart-card">
   <h2>Per-Image Total Processing Time Distribution</h2>
@@ -1119,7 +1082,6 @@ def generate_html_report(managed, standard, batch_size=1, iterations=5,
       <tr><td>Sum of Lambda processing</td><td>{round(m_total_sum, 1)} ms</td><td>{round(s_total_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_total_sum, s_total_sum)}x</td></tr>
       <tr><td>Sum of inference time</td><td>{round(m_inf_sum, 1)} ms</td><td>{round(s_inf_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_inf_sum, s_inf_sum)}x</td></tr>
       <tr><td>Videos processed</td><td>{len(managed)}</td><td>{len(standard)}</td><td>&mdash;</td></tr>
-      <tr><td>Wall-clock total</td><td>{m_wall_total} s</td><td>{s_wall_total} s</td><td class="speedup">{_safe_speedup(m_wall_total, s_wall_total)}x</td></tr>
     </tbody>
   </table>
 </div>
@@ -1268,25 +1230,6 @@ new Chart(document.getElementById('chartBreakdown'), {{
   }}
 }});
 
-// Chart 4: Wall-clock per iteration
-{"" if not managed_wall_times else f'''
-new Chart(document.getElementById('chartWall'), {{
-  type: 'line',
-  data: {{
-    labels: {wall_iter_labels},
-    datasets: [
-      {{ label: 'Managed (Intel Xeon 7i)', data: {wall_managed}, borderColor: MANAGED_COLOR, backgroundColor: 'rgba(0,104,181,0.1)', fill: true, tension: 0.3 }},
-      {{ label: 'Standard (Serverless)', data: {wall_standard}, borderColor: STANDARD_COLOR, backgroundColor: 'rgba(108,117,125,0.1)', fill: true, tension: 0.3 }},
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: 'top' }} }},
-    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: 'Seconds (lower is better)' }} }} }}
-  }}
-}});
-'''}
-
 // Chart 5: Distribution scatter
 function drawDist(canvasId, data, label, color) {{
   new Chart(document.getElementById(canvasId), {{
@@ -1418,8 +1361,8 @@ def main():
         help="Path to directory of videos (default: ./videos)",
     )
     parser.add_argument(
-        "--iterations", type=int, default=5,
-        help="Number of benchmark iterations (default: 5)",
+      "--iterations", type=int, default=1,
+      help="Number of benchmark iterations (default: 1)",
     )
     parser.add_argument(
         "--warmup", action="store_true",
@@ -1430,8 +1373,22 @@ def main():
         help="Seconds to wait per result before timeout (default: 600)",
     )
     parser.add_argument(
-        "--report", default="benchmark_report.html",
-        help="Path for the HTML report (default: benchmark_report.html)",
+      "--max-videos", type=int, default=1,
+      help=(
+        "Maximum number of videos loaded from --video-dir (default: 1). "
+        "Use 0 to include all videos in the folder."
+      ),
+    )
+    parser.add_argument(
+      "--quick", action="store_true",
+      help="Force quick validation profile in benchmark client (1 iteration, 1 video, no warmup).",
+    )
+    parser.add_argument(
+      "--report", default=CANONICAL_REPORT_PATH,
+      help=(
+        "HTML report path (compatibility flag). "
+        f"Output is always written to {CANONICAL_REPORT_PATH}."
+      ),
     )
     parser.add_argument(
         "--managed-hourly-rate", type=float, default=DEFAULT_MANAGED_HOURLY_RATE,
@@ -1450,6 +1407,14 @@ def main():
         help="EC2 instance type for managed-instance cost lookup (default: c7i.xlarge)",
     )
     args = parser.parse_args()
+
+    if args.quick:
+      args.iterations = 1
+      args.max_videos = 1
+      args.warmup = False
+
+    # Keep report filename stable across all runs for commit/review workflows.
+    args.report = CANONICAL_REPORT_PATH
 
     chosen_single = args.video_path
     chosen_dir = args.video_dir

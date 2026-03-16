@@ -96,25 +96,52 @@ aws s3 cp /path/to/test.mp4 s3://$INPUT/standard/test_standard.mp4
 
 The benchmark script still compares managed vs standard end-to-end latency/cost. Use it the same way as before, but provide video files/paths.
 
+Report output is always written to:
+
+- `benchmark_report.html`
+
 ```bash
 python benchmark.py \
   --input-bucket  $(terraform output -raw input_bucket_name) \
   --output-bucket $(terraform output -raw output_bucket_name) \
-  --warmup \
+  --quick \
   --timeout 600
+```
+
+For a heavier thesis run (slower, stronger separation signal), use:
+
+```bash
+python benchmark.py \
+  --input-bucket  $(terraform output -raw input_bucket_name) \
+  --output-bucket $(terraform output -raw output_bucket_name) \
+  --max-videos 0 \
+  --iterations 5 \
+  --warmup \
+  --timeout 1200
 ```
 
 ## Key Variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `inference_iterations` | 40 | Repeats each sampled-frame batch for stronger AMX compute signal |
-| `batch_size` | 8 | Frames per ViT forward pass |
-| `num_instances` | 4 | Concurrent inference worker threads |
-| `frame_stride` | 4 | Decode every Nth frame for inference |
-| `max_frames` | 192 | Maximum sampled frames analyzed per video |
+| `inference_iterations` | 6 | Repeats each sampled-frame batch (validation-friendly default) |
+| `batch_size` | 4 | Frames per ViT forward pass |
+| `num_instances` | 2 | Concurrent inference worker threads |
+| `frame_stride` | 16 | Decode every Nth frame for inference |
+| `max_frames` | 32 | Maximum sampled frames analyzed per video |
 | `transcode_preset` | ultrafast | FFmpeg x264 preset (keeps transcode overhead lower) |
-| `transcode_crf` | 28 | FFmpeg quality setting |
+| `transcode_crf` | 30 | FFmpeg quality setting |
+
+## Recommended Profiles
+
+- Fast validation profile (default): tuned to finish managed and standard quickly for CI/dev loops.
+- Thesis stress profile: increase compute knobs for AMX separation tests.
+  - `inference_iterations=40`
+  - `batch_size=8`
+  - `num_instances=4`
+  - `frame_stride=4`
+  - `max_frames=192`
+  - `transcode_crf=28`
 
 ## Outputs
 

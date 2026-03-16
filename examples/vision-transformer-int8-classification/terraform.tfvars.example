@@ -21,21 +21,29 @@ security_group_ids = []
 # input_bucket_name  = ""
 # output_bucket_name = ""
 
-# Number of inference repeats per sampled-frame batch (higher = stronger AMX signal)
-# inference_iterations = 40
+# Validation profile (fast end-to-end):
+# inference_iterations = 6
 
 # INT8 batch size — sampled video frames per forward pass (BSX INT8)
-# batch_size = 8
+# batch_size = 4
 
 # Number of concurrent inference instances (multi-instance)
-# num_instances = 4
+# num_instances = 2
 
 # Decode every Nth frame for ViT inference
-# frame_stride = 4
+# frame_stride = 16
 
 # Maximum number of sampled frames analyzed per uploaded video
-# max_frames = 192
+# max_frames = 32
 
 # FFmpeg H.264 transcode controls
 # transcode_preset = "ultrafast"
-# transcode_crf    = 28
+# transcode_crf    = 30
+
+# Thesis profile (heavier AMX separation, slower runtime):
+# inference_iterations = 40
+# batch_size           = 8
+# num_instances        = 4
+# frame_stride         = 4
+# max_frames           = 192
+# transcode_crf        = 28
