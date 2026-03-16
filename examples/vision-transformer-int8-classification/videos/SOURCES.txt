@@ -1,0 +1,31 @@
+Video Sources for Benchmark Inputs
+=================================
+
+Source: Pexels public stock-video download endpoints (no API key)
+Fallback source in downloader: Samplelib public clips
+
+Current local files:
+- pexels_1171808.mp4
+- pexels_11760785.mp4
+- pexels_1321208.mp4
+- pexels_1422633.mp4
+- pexels_1508541.mp4
+- pexels_1526909.mp4
+- pexels_18069701.mp4
+- pexels_18148735.mp4
+- pexels_1840201.mp4
+- pexels_1841455.mp4
+- pexels_2028845.mp4
+- pexels_2081238.mp4
+- pexels_2110240.mp4
+- pexels_2126081.mp4
+- pexels_2330708.mp4
+- pexels_2330728.mp4
+- pexels_2342260.mp4
+- pexels_2437257.mp4
+- pexels_2677752.mp4
+- pexels_2711092.mp4
+- pexels_2835528.mp4
+- pexels_2882622.mp4
+- pexels_30260143.mp4
+- pexels_3125427.mp4

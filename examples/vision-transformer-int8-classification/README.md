@@ -1,0 +1,132 @@
+# ViT-B/16 INT8 Video Transcoding - Intel Xeon 7i Managed Instance vs Standard Lambda
+
+This example deploys two identical Lambda functions that process uploaded videos with the same containerized pipeline:
+
+1. FFmpeg H.264 transcoding
+2. ViT-B/16 INT8 frame inference via OpenVINO
+3. Timing + result JSON upload for cost/perf comparison
+
+The two execution modes are:
+
+| Function | Compute | Purpose |
+|---|---|---|
+| Managed Instance | Intel Xeon 7i backing instance | Dedicated Intel path to capture AMX INT8 throughput advantage |
+| Standard Serverless | Shared Lambda fleet | Baseline serverless comparison |
+
+Both functions share the same ECR image and S3 pipeline.
+
+- Upload to `managed/` -> managed instance Lambda
+- Upload to `standard/` -> standard Lambda
+
+Outputs are written to:
+
+- `results/managed/`
+- `results/standard/`
+- `results/<mode>/transcoded/*.mp4`
+
+## Runtime and Optimization Profile
+
+- Python: `3.10.14`
+- Model: ViT-B/16 INT8 (NNCF quantized OpenVINO IR)
+- OpenVINO + oneDNN CPU path with:
+  - `ONEDNN_MAX_CPU_ISA=AVX512_CORE_AMX`
+  - `OPENVINO_INFERENCE_PRECISION_HINT=i8`
+  - `OPENVINO_MHA_FUSION=BHLS`
+- Batched frame inference (`batch_size`)
+- Multi-instance inference threads (`num_instances`)
+
+## Prerequisites
+
+- AWS CLI configured
+- Terraform >= 1.0
+- Docker
+- Python 3.10+ for local helper scripts
+- Existing VPC + private subnets
+
+## Directory Structure
+
+```text
+vision-transformer-int8-classification/
+|- main.tf
+|- variables.tf
+|- outputs.tf
+|- versions.tf
+|- terraform.tfvars.example
+|- Dockerfile
+|- benchmark.py
+|- app/
+|  |- handler.py
+|  |- requirements.txt
+|- README.md
+```
+
+## Step 1: Configure Variables
+
+```bash
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars` with your environment values (`vpc_id`, `subnet_ids`, `owner_email`).
+
+## Step 2: Deploy
+
+```bash
+terraform init
+terraform plan
+terraform apply
+```
+
+## Step 2.5: Download Free Stock Videos
+
+```bash
+python download_videos.py --count 24
+```
+
+This stores videos in `./videos` for benchmark uploads.
+
+## Step 3: Upload Test Videos
+
+```bash
+INPUT=$(terraform output -raw input_bucket_name)
+aws s3 cp /path/to/test.mp4 s3://$INPUT/managed/test_managed.mp4
+aws s3 cp /path/to/test.mp4 s3://$INPUT/standard/test_standard.mp4
+```
+
+## Step 4: Run Benchmark Script (optional)
+
+The benchmark script still compares managed vs standard end-to-end latency/cost. Use it the same way as before, but provide video files/paths.
+
+```bash
+python benchmark.py \
+  --input-bucket  $(terraform output -raw input_bucket_name) \
+  --output-bucket $(terraform output -raw output_bucket_name) \
+  --warmup \
+  --timeout 600
+```
+
+## Key Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `inference_iterations` | 40 | Repeats each sampled-frame batch for stronger AMX compute signal |
+| `batch_size` | 8 | Frames per ViT forward pass |
+| `num_instances` | 4 | Concurrent inference worker threads |
+| `frame_stride` | 4 | Decode every Nth frame for inference |
+| `max_frames` | 192 | Maximum sampled frames analyzed per video |
+| `transcode_preset` | ultrafast | FFmpeg x264 preset (keeps transcode overhead lower) |
+| `transcode_crf` | 28 | FFmpeg quality setting |
+
+## Outputs
+
+- `managed_function_name`
+- `standard_function_name`
+- `input_bucket_name`
+- `output_bucket_name`
+- `ecr_repository_url`
+
+## Notes
+
+- This keeps the same Terraform architecture as the `resnet50-int8-classification` example for direct managed-vs-standard comparability.
+- Managed instance advantage becomes clearer as `inference_iterations`, `batch_size`, and `num_instances` increase.
+- Very short videos may show less compute separation because transcode overhead dominates.
+- The container/runtime are tuned for AMX INT8 throughput (`ONEDNN_MAX_CPU_ISA=AVX512_CORE_AMX`, `OPENVINO_INFERENCE_PRECISION_HINT=i8`, throughput hint + CPU pinning).

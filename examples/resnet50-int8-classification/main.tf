@@ -103,9 +103,9 @@ module "intel_lambda_managed" {
   source = "../../"
   vpc_id = var.vpc_id
 
-  name              = "${var.name}-managed"
-  package_type      = "Image"
-  image_uri         = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
+  name         = "${var.name}-managed"
+  package_type = "Image"
+  image_uri    = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
 
   subnet_ids         = var.subnet_ids
   security_group_ids = local.security_group_ids
@@ -114,11 +114,11 @@ module "intel_lambda_managed" {
   lambda_memory_size = 4096
 
   # S3-triggered pipeline — buckets + alias + permission + VPC endpoint
-  create_s3_buckets       = true
-  create_s3_notification  = false  # handled by combined_s3_notification below
-  input_bucket_name  = var.input_bucket_name
-  output_bucket_name = var.output_bucket_name
-  s3_force_destroy   = true
+  create_s3_buckets      = true
+  create_s3_notification = false # handled by combined_s3_notification below
+  input_bucket_name      = var.input_bucket_name
+  output_bucket_name     = var.output_bucket_name
+  s3_force_destroy       = true
 
   lambda_environment_variables = {
     EXECUTION_MODE       = "managed"
@@ -150,8 +150,8 @@ resource "aws_iam_role" "standard_lambda" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Action = "sts:AssumeRole"
-      Effect = "Allow"
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
       Principal = { Service = "lambda.amazonaws.com" }
     }]
   })
