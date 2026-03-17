@@ -113,12 +113,12 @@ python benchmark.py \
   --timeout 600
 ```
 
-For a heavier thesis run (slower, stronger separation signal), use:
+To run the full benchmark with all uploaded videos processed, use:
 
 ```bash
-python benchmark.py \
-  --input-bucket  $(terraform output -raw input_bucket_name) \
-  --output-bucket $(terraform output -raw output_bucket_name) \
+python3 benchmark.py \
+  --input-bucket "$(terraform output -raw input_bucket_name)" \
+  --output-bucket "$(terraform output -raw output_bucket_name)" \
   --max-videos 0 \
   --iterations 5 \
   --warmup \
