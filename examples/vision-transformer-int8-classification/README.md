@@ -87,9 +87,14 @@ This stores videos in `./videos` for benchmark uploads.
 ## Step 3: Upload Test Videos
 
 ```bash
-INPUT=$(terraform output -raw input_bucket_name)
-aws s3 cp /path/to/test.mp4 s3://$INPUT/managed/test_managed.mp4
-aws s3 cp /path/to/test.mp4 s3://$INPUT/standard/test_standard.mp4
+for mode in managed standard; do aws s3 sync ./videos "s3://$(terraform output -raw input_bucket_name)/$mode" --exclude "SOURCES.txt"; done
+```
+
+Validate uploaded files:
+
+```bash
+aws s3 ls "s3://$(terraform output -raw input_bucket_name)/managed" --recursive
+aws s3 ls "s3://$(terraform output -raw input_bucket_name)/standard" --recursive
 ```
 
 ## Step 4: Run Benchmark Script (optional)
