@@ -120,16 +120,21 @@ cp terraform.tfvars.example terraform.tfvars
 
 Edit `terraform.tfvars`:
 
+> [!IMPORTANT]
+> You must provide your own existing AWS networking values for this deployment:
+> - `vpc_id`: your target VPC ID
+> - `subnet_ids`: private subnet IDs in that VPC (recommended in at least two AZs)
+
 ```hcl
 owner_email = "your.email@domain.com"
 
 region = "us-east-1"
 name   = "intel-lambda-resnet50"
 
-vpc_id = "vpc-xxxxxxxxxxxxxxxxx"
+vpc_id = "vpc-xxxxxxxxxxxxxxxxx"  # REQUIRED: replace with your existing VPC ID
 
 subnet_ids = [
-  "subnet-xxxxxxxxxxxxxxxxx",
+  "subnet-xxxxxxxxxxxxxxxxx",  # REQUIRED: your private subnet IDs
   "subnet-yyyyyyyyyyyyyyyyy",
 ]
 
