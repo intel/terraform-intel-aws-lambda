@@ -61,47 +61,6 @@ Both functions share the same container image, S3 buckets, and handler code. The
 
 ---
 
-## Key Differences from the MobileNet V2 Example
-
-| Aspect | MobileNet V2 (DNN) Example | This Example (ResNet-50 INT8) |
-|---|---|---|
-| **Model** | MobileNet V2 (ONNX, FP32) | ResNet-50 v1.5 (OpenVINO IR, INT8) |
-| **Framework** | OpenCV DNN | OpenVINO Runtime |
-| **Precision** | FP32 | INT8 (quantised) — maximises AMX throughput |
-| **Batching** | Single image per forward pass | Configurable batch size (default BS4) |
-| **Multi-instance** | Single inference thread | Configurable concurrent instances (default 4) |
-| **MHA Fusion** | N/A | BHLS layout via `OPENVINO_MHA_FUSION=BHLS` |
-| **Python** | 3.12 | 3.8.20 (ww45 container compatibility) |
-
----
-
-## Background
-
-### INT8 Inference with Intel AMX
-
-**INT8 quantisation** reduces model weights and activations from 32-bit floating point to 8-bit integers, cutting memory bandwidth by 4× and enabling Intel AMX's Tile Matrix Multiply (TMUL) unit to process INT8 matrix operations at up to **8× the throughput** of FP32 on the same hardware.
-
-ResNet-50 v1.5 is an ideal candidate for INT8 quantisation because:
-- The model architecture is well-studied and quantisation-friendly
-- INT8 accuracy loss is negligible (< 0.5% top-1 on ImageNet)
-- The compute profile is dominated by convolutions (matrix multiplies) that map directly to AMX TMUL
-
-### Batched Multi-Instance Inference
-
-This example uses two orthogonal parallelism strategies:
-
-1. **Batched inference (BSX INT8)**: Multiple images are packed into a single tensor and processed in one forward pass. This amortises per-inference overhead (kernel launch, memory allocation) and improves throughput. Default batch size is 4 (`batch_size` variable).
-
-2. **Multi-instance**: Multiple inference threads run concurrently on the same Lambda invocation, each executing independent batched forward passes. This saturates all available CPU cores. Default is 4 instances (`num_instances` variable), matching the c7i.xlarge vCPU count.
-
-Combined, BS4 × 4 instances = 16 images processed concurrently per invocation cycle.
-
-### MHA Fusion (BHLS)
-
-OpenVINO's Multi-Head Attention (MHA) fusion optimisation with BHLS tensor layout is enabled via the `OPENVINO_MHA_FUSION=BHLS` environment variable. This fuses multiple attention-related operations into a single optimised kernel, reducing memory access overhead and improving throughput on attention-heavy model architectures.
-
----
-
 ## Prerequisites
 
 - **AWS CLI** configured with credentials (`aws configure`)
