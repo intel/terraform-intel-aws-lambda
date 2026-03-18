@@ -60,7 +60,7 @@
 <header>
   <div class="container">
     <h1>ViT-B/16 INT8 Video Transcoding Benchmark</h1>
-    <p>Intel Managed vs Standard Serverless &mdash; 2026-03-16 22:52:22 UTC</p>
+    <p>Intel Managed vs Standard Serverless &mdash; 2026-03-17 22:47:08 UTC</p>
     <p style="opacity:0.75;font-size:0.9rem">Model: ViT-B/16 (INT8, OpenVINO IR, batched multi-instance) | Precision: INT8 | Batch Size: 4 | Instances: 2</p>
   </div>
 </header>
@@ -78,8 +78,8 @@
 <div class="grid">
   <div class="card">
     <h3>Videos Processed</h3>
-    <div class="value">2</div>
-    <div class="sub">1 managed &middot; 1 standard &middot; 1 per batch &middot; 1 iterations</div>
+    <div class="value">184</div>
+    <div class="sub">98 managed &middot; 86 standard &middot; 24 per batch &middot; 5 iterations</div>
   </div>
   <div class="card">
     <h3>CPU Model (Managed)</h3>
@@ -88,18 +88,18 @@
   </div>
   <div class="card">
     <h3>CPU Model (Standard)</h3>
-    <div class="value" style="font-size:1rem;word-break:break-word">AMD EPYC</div>
+    <div class="value" style="font-size:1rem;word-break:break-word">Intel(R) Xeon(R) Processor @ 2.50GHz</div>
     <div class="sub">Reported by Lambda via lscpu</div>
   </div>
   <div class="card">
     <h3>Inference Speedup</h3>
-    <div class="value speedup">8.6x</div>
-    <div class="sub">Avg per-iteration inference: <span class="badge badge-managed">352.27 ms</span> vs <span class="badge badge-standard">3030.39 ms</span></div>
+    <div class="value speedup">6.03x</div>
+    <div class="sub">Avg per-iteration inference: <span class="badge badge-managed">418.25 ms</span> vs <span class="badge badge-standard">2521.81 ms</span></div>
   </div>
   <div class="card">
     <h3>End-to-End Speedup</h3>
-    <div class="value speedup">6.04x</div>
-    <div class="sub">Avg total per video: <span class="badge badge-managed">12909.2 ms</span> vs <span class="badge badge-standard">77920.91 ms</span></div>
+    <div class="value speedup">2.11x</div>
+    <div class="sub">Avg total per video: <span class="badge badge-managed">31872.97 ms</span> vs <span class="badge badge-standard">67229.81 ms</span></div>
   </div>
 </div>
 
@@ -108,17 +108,17 @@
 <div class="grid">
   <div class="card">
     <h3>Managed Instance Cost</h3>
-    <div class="value">$0.000734</div>
-    <div class="sub">$0.00073423 per image &middot; 12.9s compute</div>
+    <div class="value">$0.178127</div>
+    <div class="sub">$0.00181762 per image &middot; 3123.6s compute</div>
   </div>
   <div class="card">
     <h3>Serverless Cost</h3>
-    <div class="value">$0.005195</div>
-    <div class="sub">$0.00519494 per image &middot; 311.7 GB-sec</div>
+    <div class="value">$0.385469</div>
+    <div class="sub">$0.00448220 per image &middot; 23127.1 GB-sec</div>
   </div>
   <div class="card">
     <h3>Cost Savings (Managed)</h3>
-    <div class="value speedup">85.9%</div>
+    <div class="value speedup">53.8%</div>
     <div class="sub">Managed vs Serverless &mdash; managed is cheaper</div>
   </div>
 </div>
@@ -128,11 +128,11 @@
 <div class="insight">
   <h3>Key Insights</h3>
   <ul>
-    <li>Intel Xeon 7i managed instances achieved <strong>8.6x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
-    <li>End-to-end per-video processing was <strong>6.04x faster</strong> on managed instances.</li>
-    <li>Across all 1 managed invocations, total Lambda compute time was <strong>12.9s</strong> vs <strong>77.9s</strong> for standard.</li>
+    <li>Intel Xeon 7i managed instances achieved <strong>6.03x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
+    <li>End-to-end per-video processing was <strong>2.11x faster</strong> on managed instances.</li>
+    <li>Across all 98 managed invocations, total Lambda compute time was <strong>3123.6s</strong> vs <strong>5781.8s</strong> for standard.</li>
     <li>Each invocation ran <strong>6 inference iterations</strong> of ViT-B/16 (INT8, OpenVINO IR, batched multi-instance).</li>
-    <li>Estimated compute cost: <strong>$0.000734</strong> (managed) vs <strong>$0.005195</strong> (serverless) — <strong>85.9% savings</strong> with managed instances.</li>
+    <li>Estimated compute cost: <strong>$0.178127</strong> (managed) vs <strong>$0.385469</strong> (serverless) — <strong>53.8% savings</strong> with managed instances.</li>
   </ul>
 </div>
 
@@ -183,45 +183,45 @@
     <tbody>
       <tr>
         <td>Inference (avg/iter)</td>
-        <td>352.27</td>
-        <td>3030.39</td>
-        <td class="speedup">8.6x</td>
+        <td>418.25</td>
+        <td>2521.81</td>
+        <td class="speedup">6.03x</td>
         <td>&#9660; Lower is better</td>
       </tr><tr>
         <td>Inference (total)</td>
-        <td>8459.14</td>
-        <td>72931.16</td>
-        <td class="speedup">8.62x</td>
+        <td>8543.03</td>
+        <td>51200.48</td>
+        <td class="speedup">5.99x</td>
         <td>&#9660; Lower is better</td>
       </tr><tr>
         <td>Preprocessing</td>
-        <td>437.8</td>
-        <td>756.5</td>
-        <td class="speedup">1.73x</td>
+        <td>3319.5</td>
+        <td>2565.54</td>
+        <td class="speedup">0.77x</td>
         <td>&#9660; Lower is better</td>
       </tr><tr>
         <td>Model Load</td>
-        <td>969.76</td>
-        <td>0.0</td>
-        <td class="speedup">0.0x</td>
+        <td>1371.3</td>
+        <td>745.75</td>
+        <td class="speedup">0.54x</td>
         <td>&#9660; Lower is better</td>
       </tr><tr>
         <td>Download</td>
-        <td>127.97</td>
-        <td>127.54</td>
-        <td class="speedup">1.0x</td>
+        <td>426.65</td>
+        <td>389.35</td>
+        <td class="speedup">0.91x</td>
         <td>&#9660; Lower is better</td>
       </tr><tr>
         <td>Upload</td>
-        <td>37.34</td>
-        <td>36.81</td>
-        <td class="speedup">0.99x</td>
+        <td>47.49</td>
+        <td>40.76</td>
+        <td class="speedup">0.86x</td>
         <td>&#9660; Lower is better</td>
       </tr><tr>
         <td>Total</td>
-        <td>12909.2</td>
-        <td>77920.91</td>
-        <td class="speedup">6.04x</td>
+        <td>31872.97</td>
+        <td>67229.81</td>
+        <td class="speedup">2.11x</td>
         <td>&#9660; Lower is better</td>
       </tr>
     </tbody>
@@ -234,9 +234,9 @@
   <table>
     <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
     <tbody>
-      <tr><td>Sum of Lambda processing</td><td>12909.2 ms</td><td>77920.9 ms</td><td class="speedup">6.04x</td></tr>
-      <tr><td>Sum of inference time</td><td>8459.1 ms</td><td>72931.2 ms</td><td class="speedup">8.62x</td></tr>
-      <tr><td>Videos processed</td><td>1</td><td>1</td><td>&mdash;</td></tr>
+      <tr><td>Sum of Lambda processing</td><td>3123550.9 ms</td><td>5781763.9 ms</td><td class="speedup">1.85x</td></tr>
+      <tr><td>Sum of inference time</td><td>837217.1 ms</td><td>4403241.0 ms</td><td class="speedup">5.26x</td></tr>
+      <tr><td>Videos processed</td><td>98</td><td>86</td><td>&mdash;</td></tr>
     </tbody>
   </table>
 </div>
@@ -249,16 +249,16 @@
   <table>
     <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
     <tbody>
-      <tr><td>Total compute cost</td><td>$0.000734</td><td>$0.005195</td></tr>
-      <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>$0.000638</td><td>&mdash;</td></tr>
-      <tr><td>&nbsp;&nbsp;15% management fee</td><td>$0.000096</td><td>&mdash;</td></tr>
-      <tr><td>&nbsp;&nbsp;Request charge</td><td>$0.000000</td><td>&mdash;</td></tr>
-      <tr><td>Cost per image</td><td>$0.00073423</td><td>$0.00519494</td></tr>
-      <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>311.68</td></tr>
-      <tr><td>Compute seconds</td><td>12.91</td><td>&mdash;</td></tr>
-      <tr><td>Serverless compute charge</td><td>&mdash;</td><td>$0.005195</td></tr>
-      <tr><td>Serverless request charge</td><td>&mdash;</td><td>$0.000000</td></tr>
-      <tr style="font-weight:600;"><td>Savings (managed vs serverless)</td><td colspan="2" class="speedup">85.9%</td></tr>
+      <tr><td>Total compute cost</td><td>$0.178127</td><td>$0.385469</td></tr>
+      <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>$0.154876</td><td>&mdash;</td></tr>
+      <tr><td>&nbsp;&nbsp;15% management fee</td><td>$0.023231</td><td>&mdash;</td></tr>
+      <tr><td>&nbsp;&nbsp;Request charge</td><td>$0.000020</td><td>&mdash;</td></tr>
+      <tr><td>Cost per image</td><td>$0.00181762</td><td>$0.00448220</td></tr>
+      <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>23127.06</td></tr>
+      <tr><td>Compute seconds</td><td>3123.55</td><td>&mdash;</td></tr>
+      <tr><td>Serverless compute charge</td><td>&mdash;</td><td>$0.385452</td></tr>
+      <tr><td>Serverless request charge</td><td>&mdash;</td><td>$0.000017</td></tr>
+      <tr style="font-weight:600;"><td>Savings (managed vs serverless)</td><td colspan="2" class="speedup">53.8%</td></tr>
     </tbody>
   </table>
 </div>
@@ -270,7 +270,7 @@
   <h2>Break-Even Analysis: Managed vs Serverless Cost</h2>
   <div class="direction">The crossover point where managed instances become cheaper than serverless</div>
   <div style="background:#E8F5E9;border-left:4px solid #28A745;padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
-    <strong>Break-even throughput: 39 videos/hour</strong><br>
+    <strong>Break-even throughput: 45 videos/hour</strong><br>
     <span style="font-size:0.9rem;color:var(--text-muted);">
       Below this &rarr; serverless is cheaper (pay only for what you use).<br>
       Above this &rarr; managed is cheaper (fixed EC2 cost is amortised across more images).
@@ -280,14 +280,29 @@
   <table style="margin-top:16px;">
     <thead><tr><th>Metric</th><th>Value</th></tr></thead>
     <tbody>
-      <tr><td>Managed fixed hourly cost (EC2 + 15%)</td><td>$0.2047/hr</td></tr>
-      <tr><td>Serverless cost per image</td><td>$0.0051949378</td></tr>
-      <tr><td>Break-even throughput</td><td>39 videos/hour</td></tr>
+      <tr><td>Managed fixed hourly cost (EC2 + 15%)</td><td>$0.2053/hr</td></tr>
+      <tr><td>Serverless cost per image</td><td>$0.0044821965</td></tr>
+      <tr><td>Break-even throughput</td><td>45 videos/hour</td></tr>
     </tbody>
   </table>
 </div>
 
 
+
+<!-- Instance Size Cost Comparison -->
+<div class="chart-card">
+  <h2>Intel c7i Instance Size Cost Comparison</h2>
+  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected cost-per-image and break-even throughput across c7i instance sizes. Per-image costs assume the same processing time as measured on the deployed instance &mdash; larger instances may process faster, reducing actual per-image cost.</p>
+  <table>
+    <thead><tr><th>Instance Type</th><th>vCPUs</th><th>RAM (GB)</th><th>On-Demand $/hr</th><th>$/hr + 15% Fee</th><th>Cost per Image</th><th>Break-Even (img/hr)</th></tr></thead>
+    <tbody>
+      <tr><td><strong>c7i.xlarge</strong></td><td>4</td><td>8</td><td>$0.1785</td><td>$0.2053</td><td>$0.0018176232</td><td>45</td></tr>
+      <tr><td><strong>c7i.2xlarge</strong></td><td>8</td><td>16</td><td>$0.3570</td><td>$0.4105</td><td>$0.0036350464</td><td>91</td></tr>
+      <tr><td><strong>c7i.4xlarge</strong></td><td>16</td><td>32</td><td>$0.7140</td><td>$0.8211</td><td>$0.0072698928</td><td>183</td></tr>
+      <tr style="background:var(--bg);"><td><strong>Serverless</strong></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>$0.0044821965</td><td>&mdash;</td></tr>
+    </tbody>
+  </table>
+</div>
 
 
 <!-- Top Predictions -->
@@ -295,7 +310,7 @@
 <div class="chart-card">
   <h2>Top Predicted Classes (Managed Lambda)</h2>
   <div style="margin-top:12px;">
-    <div class="pred-bar"><span class="label">envelope</span><div class="bar" style="width:100%"></div><span class="count">1 images</span></div>
+    <div class="pred-bar"><span class="label">corkscrew</span><div class="bar" style="width:100%"></div><span class="count">24 images</span></div><div class="pred-bar"><span class="label">envelope</span><div class="bar" style="width:75%"></div><span class="count">18 images</span></div><div class="pred-bar"><span class="label">screw</span><div class="bar" style="width:33%"></div><span class="count">8 images</span></div><div class="pred-bar"><span class="label">puck</span><div class="bar" style="width:33%"></div><span class="count">8 images</span></div><div class="pred-bar"><span class="label">letter opener</span><div class="bar" style="width:20%"></div><span class="count">5 images</span></div><div class="pred-bar"><span class="label">microphone</span><div class="bar" style="width:16%"></div><span class="count">4 images</span></div><div class="pred-bar"><span class="label">hook</span><div class="bar" style="width:16%"></div><span class="count">4 images</span></div><div class="pred-bar"><span class="label">hourglass</span><div class="bar" style="width:12%"></div><span class="count">3 images</span></div><div class="pred-bar"><span class="label">parachute</span><div class="bar" style="width:12%"></div><span class="count">3 images</span></div><div class="pred-bar"><span class="label">spider web</span><div class="bar" style="width:12%"></div><span class="count">3 images</span></div>
   </div>
 </div>
 
@@ -303,7 +318,7 @@
 </div><!-- /.container -->
 
 <footer>
-  <p>Generated by benchmark.py &mdash; ViT-B/16 INT8 Lambda Managed Instance Benchmark &mdash; 2026-03-16 22:52:22 UTC</p>
+  <p>Generated by benchmark.py &mdash; ViT-B/16 INT8 Lambda Managed Instance Benchmark &mdash; 2026-03-17 22:47:08 UTC</p>
 </footer>
 
 <script>
@@ -318,8 +333,8 @@ new Chart(document.getElementById('chartAvg'), {
   data: {
     labels: ["Inference (avg/iter)", "Inference (total)", "Preprocessing", "Model Load", "Download", "Upload", "Total"],
     datasets: [
-      { label: 'Managed (Intel Xeon 7i)', data: [352.27, 8459.14, 437.8, 969.76, 127.97, 37.34, 12909.2], backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 },
-      { label: 'Standard (Serverless)', data: [3030.39, 72931.16, 756.5, 0.0, 127.54, 36.81, 77920.91], backgroundColor: STANDARD_BG, borderColor: STANDARD_COLOR, borderWidth: 1 },
+      { label: 'Managed (Intel Xeon 7i)', data: [418.25, 8543.03, 3319.5, 1371.3, 426.65, 47.49, 31872.97], backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 },
+      { label: 'Standard (Serverless)', data: [2521.81, 51200.48, 2565.54, 745.75, 389.35, 40.76, 67229.81], backgroundColor: STANDARD_BG, borderColor: STANDARD_COLOR, borderWidth: 1 },
     ]
   },
   options: {
@@ -330,7 +345,7 @@ new Chart(document.getElementById('chartAvg'), {
 });
 
 // Chart 2: Speedup horizontal bar
-const speedups = [8.6, 8.62, 1.73, 0.0, 1.0, 0.99, 6.04];
+const speedups = [6.03, 5.99, 0.77, 0.54, 0.91, 0.86, 2.11];
 new Chart(document.getElementById('chartSpeedup'), {
   type: 'bar',
   data: {
@@ -360,7 +375,7 @@ new Chart(document.getElementById('chartBreakdown'), {
   data: {
     labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
     datasets: [
-      { label: "Download", data: [127.97, 127.54], backgroundColor: ["rgba(0,104,181,0.3)","rgba(108,117,125,0.3)"] },{ label: "Model Load", data: [969.76, 0.0], backgroundColor: ["rgba(0,104,181,0.44999999999999996)","rgba(108,117,125,0.44999999999999996)"] },{ label: "Preprocessing", data: [437.8, 756.5], backgroundColor: ["rgba(0,104,181,0.6)","rgba(108,117,125,0.6)"] },{ label: "Inference", data: [8459.14, 72931.16], backgroundColor: ["rgba(0,104,181,0.75)","rgba(108,117,125,0.75)"] },{ label: "Upload", data: [37.34, 36.81], backgroundColor: ["rgba(0,104,181,0.8999999999999999)","rgba(108,117,125,0.8999999999999999)"] }
+      { label: "Download", data: [426.65, 389.35], backgroundColor: ["rgba(0,104,181,0.3)","rgba(108,117,125,0.3)"] },{ label: "Model Load", data: [1371.3, 745.75], backgroundColor: ["rgba(0,104,181,0.44999999999999996)","rgba(108,117,125,0.44999999999999996)"] },{ label: "Preprocessing", data: [3319.5, 2565.54], backgroundColor: ["rgba(0,104,181,0.6)","rgba(108,117,125,0.6)"] },{ label: "Inference", data: [8543.03, 51200.48], backgroundColor: ["rgba(0,104,181,0.75)","rgba(108,117,125,0.75)"] },{ label: "Upload", data: [47.49, 40.76], backgroundColor: ["rgba(0,104,181,0.8999999999999999)","rgba(108,117,125,0.8999999999999999)"] }
     ]
   },
   options: {
@@ -395,19 +410,19 @@ function drawDist(canvasId, data, label, color) {
     }
   });
 }
-drawDist('chartDistManaged', [12909.204], 'Managed (Intel Xeon 7i)', MANAGED_BG);
-drawDist('chartDistStandard', [77920.911], 'Standard (Serverless)', STANDARD_BG);
+drawDist('chartDistManaged', [3717.789, 4230.898, 4250.85, 4254.66, 4449.275, 8717.858, 8733.265, 8769.165, 8787.755, 8990.632, 11131.853, 12181.215, 12673.276, 12729.667, 12807.773, 12808.961, 12810.123, 12851.517, 12920.181, 13065.472, 13123.094, 13272.863, 13314.291, 13415.49, 13644.482, 14354.938, 14828.735, 15193.511, 15257.354, 15946.801, 17192.315, 17521.111, 17532.429, 17605.641, 18104.516, 18429.653, 18979.71, 18998.946, 19047.488, 19372.218, 19939.43, 20043.218, 20616.777, 20803.478, 20883.328, 20989.885, 21982.962, 22252.516, 22279.34, 25566.152, 28566.141, 29795.893, 30573.739, 30784.117, 30835.45, 30927.582, 31604.838, 32677.478, 32813.542, 33403.644, 33484.718, 34055.488, 35903.46, 36719.097, 36849.134, 36860.889, 39037.678, 39074.456, 40184.639, 40729.932, 45808.534, 48166.103, 50308.145, 52788.629, 52879.355, 53269.869, 54033.305, 55409.622, 56123.902, 56513.554, 57434.57, 57909.342, 58005.856, 59200.207, 59384.216, 60232.981, 61852.759, 62082.117, 63307.85, 66280.332, 67400.2, 69794.785, 70266.344, 70692.798, 71258.317, 72994.73, 73152.932, 80742.731], 'Managed (Intel Xeon 7i)', MANAGED_BG);
+drawDist('chartDistStandard', [16230.191, 16269.066, 18142.414, 18154.555, 18888.513, 33624.064, 33771.003, 34029.243, 34978.032, 42265.751, 43327.156, 43497.109, 44424.702, 45561.58, 46151.781, 48253.202, 49838.462, 49851.831, 50030.983, 50096.586, 50217.423, 50892.98, 51207.24, 51273.071, 53287.09, 53959.737, 54552.306, 55563.136, 60186.068, 61680.827, 62999.284, 63028.867, 63509.326, 67026.443, 67481.572, 67483.172, 67962.194, 68063.04, 68097.384, 68927.193, 69268.212, 69474.991, 69553.088, 70156.396, 70174.874, 70395.207, 70934.461, 71083.929, 71384.167, 71658.572, 71755.893, 71784.333, 72876.537, 73875.656, 74635.183, 75983.215, 76192.153, 76546.998, 76591.937, 76623.777, 77077.644, 78210.997, 81347.344, 82615.745, 82884.11, 83909.211, 84574.147, 84667.54, 85933.311, 86000.256, 86275.356, 86657.262, 86952.978, 88186.006, 88635.442, 91569.33, 94321.889, 95408.143, 95592.163, 96572.97, 97014.659, 101516.24, 104101.878, 112950.171, 113962.261, 119092.689], 'Standard (Serverless)', STANDARD_BG);
 
 
 // Chart: Break-Even Analysis
 (function() {
   const canvas = document.getElementById('chartBreakeven');
   if (!canvas) return;
-  const points = [{"n": 0, "managed": 0.2047, "serverless": 0.0}, {"n": 100, "managed": 0.20472, "serverless": 0.519494}, {"n": 200, "managed": 0.20474, "serverless": 1.038988}, {"n": 300, "managed": 0.20476, "serverless": 1.558481}, {"n": 400, "managed": 0.20478, "serverless": 2.077975}, {"n": 500, "managed": 0.2048, "serverless": 2.597469}, {"n": 600, "managed": 0.20482, "serverless": 3.116963}, {"n": 700, "managed": 0.20484, "serverless": 3.636456}, {"n": 800, "managed": 0.20486, "serverless": 4.15595}, {"n": 900, "managed": 0.20488, "serverless": 4.675444}, {"n": 1000, "managed": 0.2049, "serverless": 5.194938}, {"n": 1100, "managed": 0.20492, "serverless": 5.714432}, {"n": 1200, "managed": 0.20494, "serverless": 6.233925}, {"n": 1300, "managed": 0.20496, "serverless": 6.753419}, {"n": 1400, "managed": 0.20498, "serverless": 7.272913}, {"n": 1500, "managed": 0.205, "serverless": 7.792407}, {"n": 1600, "managed": 0.20502, "serverless": 8.3119}, {"n": 1700, "managed": 0.20504, "serverless": 8.831394}, {"n": 1800, "managed": 0.20506, "serverless": 9.350888}, {"n": 1900, "managed": 0.20508, "serverless": 9.870382}, {"n": 2000, "managed": 0.2051, "serverless": 10.389876}, {"n": 2100, "managed": 0.20512, "serverless": 10.909369}, {"n": 2200, "managed": 0.20514, "serverless": 11.428863}, {"n": 2300, "managed": 0.20516, "serverless": 11.948357}, {"n": 2400, "managed": 0.20518, "serverless": 12.467851}, {"n": 2500, "managed": 0.2052, "serverless": 12.987344}, {"n": 2600, "managed": 0.20522, "serverless": 13.506838}, {"n": 2700, "managed": 0.20524, "serverless": 14.026332}, {"n": 2800, "managed": 0.20526, "serverless": 14.545826}, {"n": 2900, "managed": 0.20528, "serverless": 15.06532}, {"n": 3000, "managed": 0.2053, "serverless": 15.584813}, {"n": 3100, "managed": 0.20532, "serverless": 16.104307}, {"n": 3200, "managed": 0.20534, "serverless": 16.623801}, {"n": 3300, "managed": 0.20536, "serverless": 17.143295}, {"n": 3400, "managed": 0.20538, "serverless": 17.662788}, {"n": 3500, "managed": 0.2054, "serverless": 18.182282}, {"n": 3600, "managed": 0.20542, "serverless": 18.701776}, {"n": 3700, "managed": 0.20544, "serverless": 19.22127}, {"n": 3800, "managed": 0.20546, "serverless": 19.740764}, {"n": 3900, "managed": 0.20548, "serverless": 20.260257}, {"n": 4000, "managed": 0.2055, "serverless": 20.779751}, {"n": 4100, "managed": 0.20552, "serverless": 21.299245}, {"n": 4200, "managed": 0.20554, "serverless": 21.818739}, {"n": 4300, "managed": 0.20556, "serverless": 22.338232}, {"n": 4400, "managed": 0.20558, "serverless": 22.857726}, {"n": 4500, "managed": 0.2056, "serverless": 23.37722}, {"n": 4600, "managed": 0.20562, "serverless": 23.896714}, {"n": 4700, "managed": 0.20564, "serverless": 24.416208}, {"n": 4800, "managed": 0.20566, "serverless": 24.935701}, {"n": 4900, "managed": 0.20568, "serverless": 25.455195}, {"n": 5000, "managed": 0.2057, "serverless": 25.974689}];
+  const points = [{"n": 0, "managed": 0.205275, "serverless": 0.0}, {"n": 100, "managed": 0.205295, "serverless": 0.44822}, {"n": 200, "managed": 0.205315, "serverless": 0.896439}, {"n": 300, "managed": 0.205335, "serverless": 1.344659}, {"n": 400, "managed": 0.205355, "serverless": 1.792879}, {"n": 500, "managed": 0.205375, "serverless": 2.241098}, {"n": 600, "managed": 0.205395, "serverless": 2.689318}, {"n": 700, "managed": 0.205415, "serverless": 3.137538}, {"n": 800, "managed": 0.205435, "serverless": 3.585757}, {"n": 900, "managed": 0.205455, "serverless": 4.033977}, {"n": 1000, "managed": 0.205475, "serverless": 4.482196}, {"n": 1100, "managed": 0.205495, "serverless": 4.930416}, {"n": 1200, "managed": 0.205515, "serverless": 5.378636}, {"n": 1300, "managed": 0.205535, "serverless": 5.826855}, {"n": 1400, "managed": 0.205555, "serverless": 6.275075}, {"n": 1500, "managed": 0.205575, "serverless": 6.723295}, {"n": 1600, "managed": 0.205595, "serverless": 7.171514}, {"n": 1700, "managed": 0.205615, "serverless": 7.619734}, {"n": 1800, "managed": 0.205635, "serverless": 8.067954}, {"n": 1900, "managed": 0.205655, "serverless": 8.516173}, {"n": 2000, "managed": 0.205675, "serverless": 8.964393}, {"n": 2100, "managed": 0.205695, "serverless": 9.412613}, {"n": 2200, "managed": 0.205715, "serverless": 9.860832}, {"n": 2300, "managed": 0.205735, "serverless": 10.309052}, {"n": 2400, "managed": 0.205755, "serverless": 10.757272}, {"n": 2500, "managed": 0.205775, "serverless": 11.205491}, {"n": 2600, "managed": 0.205795, "serverless": 11.653711}, {"n": 2700, "managed": 0.205815, "serverless": 12.101931}, {"n": 2800, "managed": 0.205835, "serverless": 12.55015}, {"n": 2900, "managed": 0.205855, "serverless": 12.99837}, {"n": 3000, "managed": 0.205875, "serverless": 13.446589}, {"n": 3100, "managed": 0.205895, "serverless": 13.894809}, {"n": 3200, "managed": 0.205915, "serverless": 14.343029}, {"n": 3300, "managed": 0.205935, "serverless": 14.791248}, {"n": 3400, "managed": 0.205955, "serverless": 15.239468}, {"n": 3500, "managed": 0.205975, "serverless": 15.687688}, {"n": 3600, "managed": 0.205995, "serverless": 16.135907}, {"n": 3700, "managed": 0.206015, "serverless": 16.584127}, {"n": 3800, "managed": 0.206035, "serverless": 17.032347}, {"n": 3900, "managed": 0.206055, "serverless": 17.480566}, {"n": 4000, "managed": 0.206075, "serverless": 17.928786}, {"n": 4100, "managed": 0.206095, "serverless": 18.377006}, {"n": 4200, "managed": 0.206115, "serverless": 18.825225}, {"n": 4300, "managed": 0.206135, "serverless": 19.273445}, {"n": 4400, "managed": 0.206155, "serverless": 19.721665}, {"n": 4500, "managed": 0.206175, "serverless": 20.169884}, {"n": 4600, "managed": 0.206195, "serverless": 20.618104}, {"n": 4700, "managed": 0.206215, "serverless": 21.066323}, {"n": 4800, "managed": 0.206235, "serverless": 21.514543}, {"n": 4900, "managed": 0.206255, "serverless": 21.962763}, {"n": 5000, "managed": 0.206275, "serverless": 22.410982}];
   const labels = points.map(p => p.n);
   const managedData = points.map(p => p.managed);
   const serverlessData = points.map(p => p.serverless);
-  const breakEvenN = 39;
+  const breakEvenN = 45;
 
   new Chart(canvas, {
     type: "line",

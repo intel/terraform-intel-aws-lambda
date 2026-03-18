@@ -35,6 +35,48 @@ Outputs are written to:
 - Batched frame inference (`batch_size`)
 - Multi-instance inference threads (`num_instances`)
 
+## Open Source Framework Stack & Model Provenance
+
+### Framework Sources & GitHub Links
+
+This example uses Intel-backed open source projects throughout the pipeline:
+
+| Component | GitHub Repository | Purpose | Why Used |
+|-----------|-------------------|---------|----------|
+| **OpenVINO** | [github.com/openvinotoolkit/openvino](https://github.com/openvinotoolkit/openvino) | INT8 inference engine & IR model format | Optimized for Intel CPUs; supports AMX INT8 acceleration via oneDNN |
+| **NNCF** | [github.com/openvinotoolkit/nncf](https://github.com/openvinotoolkit/nncf) | INT8 quantization with calibration | Post-training quantization with minimal accuracy loss (<0.5% ImageNet top-1) |
+| **FFmpeg** | [github.com/FFmpeg/FFmpeg](https://github.com/FFmpeg/FFmpeg) | Video transcoding to H.264 MP4 | Standard video processing; cross-platform codec support |
+| **OpenCV** | [github.com/opencv/opencv](https://github.com/opencv/opencv) | Frame extraction & preprocessing | Fast frame decoding and image resizing |
+| **PyTorch** | [github.com/pytorch/pytorch](https://github.com/pytorch/pytorch) | Model training & ONNX export | Industry standard for vision models |
+| **torchvision** | [github.com/pytorch/vision](https://github.com/pytorch/vision) | Pre-trained ViT-B/16 weights | ImageNet1K pre-trained weights via `torchvision.models.ViT_B_16_Weights.IMAGENET1K_V1` |
+
+### Model Provenance: ViT-B/16
+
+**Original Source**: [torchvision.models.vit_b_16](https://pytorch.org/vision/stable/models/generated/torchvision.models.vit_b_16.html)
+- Pre-trained on ImageNet-1K with 81.072% top-1 accuracy
+- Paper: [An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale](https://arxiv.org/abs/2010.11929) (Dosovitskiy et al., 2021)
+
+**Conversion Pipeline**:
+```
+torchvision ViT-B/16 (PyTorch)
+    ↓ (Dockerfile Stage 1)
+ONNX Export (with dynamic batch support)
+    ↓
+OpenVINO Model Optimizer (mo.convert_model)
+OpenVINO IR Format (.xml + .bin)
+    ↓
+NNCF Quantization (PERFORMANCE preset, 200 synthetic samples)
+    ↓
+INT8 OpenVINO IR (vit-int8.xml + vit-int8.bin)
+```
+
+### Label Source
+
+ImageNet-1K class labels downloaded at build time from:
+```
+https://raw.githubusercontent.com/pytorch/hub/master/imagenet_classes.txt
+```
+
 ## Prerequisites
 
 - AWS CLI configured
