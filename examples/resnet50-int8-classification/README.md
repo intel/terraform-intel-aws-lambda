@@ -1,9 +1,6 @@
 # ResNet-50 v1.5 INT8 Image Classification on AWS Lambda
 
-<p align="center">
-  <img src="https://upload.wikimedia.org/wikipedia/commons/e/e9/Amazon_Lambda_architecture_logo.svg" alt="AWS Lambda logo" width="140" />
-  <img src="https://upload.wikimedia.org/wikipedia/commons/c/c9/Intel-logo.svg" alt="Intel logo" width="160" />
-</p>
+
 
 Deploy and benchmark **ResNet-50 v1.5 INT8** image classification powered by **Intel OpenVINO Runtime** on AWS Lambda — comparing a dedicated **Intel Xeon 7i managed instance** against **standard serverless Lambda** to quantify the performance and cost advantages of Intel AMX hardware acceleration.
 
