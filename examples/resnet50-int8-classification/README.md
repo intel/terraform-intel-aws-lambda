@@ -195,7 +195,7 @@ terraform output
 
 ### Step 5: Run the Benchmark
 
-**Batch mode (recommended — 500 images):**
+**Batch mode**
 
 ```bash
 python benchmark.py \
@@ -203,17 +203,6 @@ python benchmark.py \
     --output-bucket $(terraform output -raw output_bucket_name) \
     --warmup \
     --timeout 600
-```
-
-**Single image mode:**
-
-```bash
-python benchmark.py \
-    --input-bucket $(terraform output -raw input_bucket_name) \
-    --output-bucket $(terraform output -raw output_bucket_name) \
-    --image-path images/image_0001.jpg \
-    --iterations 5 \
-    --warmup
 ```
 
 <details>
