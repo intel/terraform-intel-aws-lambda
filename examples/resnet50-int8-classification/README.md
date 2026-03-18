@@ -1,12 +1,19 @@
 # ResNet-50 v1.5 INT8 Image Classification on AWS Lambda
 
+<p align="center">
+  <img src="https://upload.wikimedia.org/wikipedia/commons/e/e9/Amazon_Lambda_architecture_logo.svg" alt="AWS Lambda logo" width="140" />
+  <img src="https://upload.wikimedia.org/wikipedia/commons/c/c9/Intel-logo.svg" alt="Intel logo" width="160" />
+</p>
+
 Deploy and benchmark **ResNet-50 v1.5 INT8** image classification powered by **Intel OpenVINO Runtime** on AWS Lambda — comparing a dedicated **Intel Xeon 7i managed instance** against **standard serverless Lambda** to quantify the performance and cost advantages of Intel AMX hardware acceleration.
 
 ---
 
-## Why This Is Important
+## AWS Lambda Managed Instances with Intel 7i
 
-Running deep learning inference in production at scale demands both **low latency** and **cost efficiency**. Standard serverless Lambda provides instant scaling but runs on shared, general-purpose infrastructure with no guarantees on the underlying CPU. For compute-intensive workloads like image classification, this leaves significant performance on the table.
+AWS Lambda empowers you to focus solely on your code, while it handles all infrastructure management, enabling faster development, improved performance, enhanced security, and cost efficiency. **AWS Lambda launched in 2014**, and in **late 2024** AWS introduced **Lambda Managed Instances** to extend that same serverless model with dedicated, predictable EC2-backed compute.
+
+This example showcases how Lambda Managed Instances and **Intel Xeon 7i** are being positioned for AI acceleration and production workloads beyond AI. Running deep learning inference in production at scale demands both **low latency** and **cost efficiency**. Standard serverless Lambda provides instant scaling but runs on shared, general-purpose infrastructure with no guarantees on the underlying CPU. For compute-intensive workloads like image classification, this leaves significant performance on the table.
 
 **Intel Xeon 4th Gen (Sapphire Rapids)** processors include **Advanced Matrix Extensions (AMX)** — dedicated silicon for accelerating INT8 and BF16 matrix operations. By deploying Lambda on a managed Intel Xeon 7i instance, you unlock:
 
