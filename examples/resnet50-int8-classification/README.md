@@ -1,12 +1,16 @@
 # ResNet-50 v1.5 INT8 Image Classification on AWS Lambda
 
+
+
 Deploy and benchmark **ResNet-50 v1.5 INT8** image classification powered by **Intel OpenVINO Runtime** on AWS Lambda — comparing a dedicated **Intel Xeon 7i managed instance** against **standard serverless Lambda** to quantify the performance and cost advantages of Intel AMX hardware acceleration.
 
 ---
 
-## Why This Is Important
+## AWS Lambda Managed Instances with Intel 7i
 
-Running deep learning inference in production at scale demands both **low latency** and **cost efficiency**. Standard serverless Lambda provides instant scaling but runs on shared, general-purpose infrastructure with no guarantees on the underlying CPU. For compute-intensive workloads like image classification, this leaves significant performance on the table.
+AWS Lambda empowers you to focus solely on your code, while it handles all infrastructure management, enabling faster development, improved performance, enhanced security, and cost efficiency. **AWS Lambda launched in 2014**, and in **late 2024** AWS introduced **Lambda Managed Instances** to extend that same serverless model with dedicated, predictable EC2-backed compute.
+
+This example showcases how Lambda Managed Instances and **Intel Xeon 7i** are being positioned for AI acceleration and production workloads beyond AI. Running deep learning inference in production at scale demands both **low latency** and **cost efficiency**. Standard serverless Lambda provides instant scaling but runs on shared, general-purpose infrastructure with no guarantees on the underlying CPU. For compute-intensive workloads like image classification, this leaves significant performance on the table.
 
 **Intel Xeon 4th Gen (Sapphire Rapids)** processors include **Advanced Matrix Extensions (AMX)** — dedicated silicon for accelerating INT8 and BF16 matrix operations. By deploying Lambda on a managed Intel Xeon 7i instance, you unlock:
 
@@ -58,47 +62,6 @@ This example provides a reproducible, apples-to-apples benchmark so you can meas
 ```
 
 Both functions share the same container image, S3 buckets, and handler code. The benchmark uploads images with different S3 key prefixes (`managed/` and `standard/`) to route to the respective function, then collects timing results for comparison.
-
----
-
-## Key Differences from the MobileNet V2 Example
-
-| Aspect | MobileNet V2 (DNN) Example | This Example (ResNet-50 INT8) |
-|---|---|---|
-| **Model** | MobileNet V2 (ONNX, FP32) | ResNet-50 v1.5 (OpenVINO IR, INT8) |
-| **Framework** | OpenCV DNN | OpenVINO Runtime |
-| **Precision** | FP32 | INT8 (quantised) — maximises AMX throughput |
-| **Batching** | Single image per forward pass | Configurable batch size (default BS4) |
-| **Multi-instance** | Single inference thread | Configurable concurrent instances (default 4) |
-| **MHA Fusion** | N/A | BHLS layout via `OPENVINO_MHA_FUSION=BHLS` |
-| **Python** | 3.12 | 3.8.20 (ww45 container compatibility) |
-
----
-
-## Background
-
-### INT8 Inference with Intel AMX
-
-**INT8 quantisation** reduces model weights and activations from 32-bit floating point to 8-bit integers, cutting memory bandwidth by 4× and enabling Intel AMX's Tile Matrix Multiply (TMUL) unit to process INT8 matrix operations at up to **8× the throughput** of FP32 on the same hardware.
-
-ResNet-50 v1.5 is an ideal candidate for INT8 quantisation because:
-- The model architecture is well-studied and quantisation-friendly
-- INT8 accuracy loss is negligible (< 0.5% top-1 on ImageNet)
-- The compute profile is dominated by convolutions (matrix multiplies) that map directly to AMX TMUL
-
-### Batched Multi-Instance Inference
-
-This example uses two orthogonal parallelism strategies:
-
-1. **Batched inference (BSX INT8)**: Multiple images are packed into a single tensor and processed in one forward pass. This amortises per-inference overhead (kernel launch, memory allocation) and improves throughput. Default batch size is 4 (`batch_size` variable).
-
-2. **Multi-instance**: Multiple inference threads run concurrently on the same Lambda invocation, each executing independent batched forward passes. This saturates all available CPU cores. Default is 4 instances (`num_instances` variable), matching the c7i.xlarge vCPU count.
-
-Combined, BS4 × 4 instances = 16 images processed concurrently per invocation cycle.
-
-### MHA Fusion (BHLS)
-
-OpenVINO's Multi-Head Attention (MHA) fusion optimisation with BHLS tensor layout is enabled via the `OPENVINO_MHA_FUSION=BHLS` environment variable. This fuses multiple attention-related operations into a single optimised kernel, reducing memory access overhead and improving throughput on attention-heavy model architectures.
 
 ---
 
@@ -157,16 +120,21 @@ cp terraform.tfvars.example terraform.tfvars
 
 Edit `terraform.tfvars`:
 
+> [!IMPORTANT]
+> You must provide your own existing AWS networking values for this deployment:
+> - `vpc_id`: your target VPC ID
+> - `subnet_ids`: private subnet IDs in that VPC (recommended in at least two AZs)
+
 ```hcl
 owner_email = "your.email@domain.com"
 
 region = "us-east-1"
 name   = "intel-lambda-resnet50"
 
-vpc_id = "vpc-xxxxxxxxxxxxxxxxx"
+vpc_id = "vpc-xxxxxxxxxxxxxxxxx"  # REQUIRED: replace with your existing VPC ID
 
 subnet_ids = [
-  "subnet-xxxxxxxxxxxxxxxxx",
+  "subnet-xxxxxxxxxxxxxxxxx",  # REQUIRED: your private subnet IDs
   "subnet-yyyyyyyyyyyyyyyyy",
 ]
 
@@ -229,7 +197,7 @@ terraform output
 
 ### Step 5: Run the Benchmark
 
-**Batch mode (recommended — 500 images):**
+**Batch mode**
 
 ```bash
 python benchmark.py \
@@ -237,17 +205,6 @@ python benchmark.py \
     --output-bucket $(terraform output -raw output_bucket_name) \
     --warmup \
     --timeout 600
-```
-
-**Single image mode:**
-
-```bash
-python benchmark.py \
-    --input-bucket $(terraform output -raw input_bucket_name) \
-    --output-bucket $(terraform output -raw output_bucket_name) \
-    --image-path images/image_0001.jpg \
-    --iterations 5 \
-    --warmup
 ```
 
 <details>
