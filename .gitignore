@@ -12,6 +12,12 @@ override.tf.json
 *_override.tf
 *_override.tf.json
 *.tfplan
+tfplan
+tfplan_e2e
+tfplan_run
+
+# Generated benchmark output
+benchmark_report.html
 
 # Module build artifacts
 .build/
