@@ -108,11 +108,6 @@
     <div class="value speedup">12.33x</div>
     <div class="sub">Avg total per image: <span class="badge badge-managed">793.53 ms</span> vs <span class="badge badge-standard">9782.83 ms</span></div>
   </div>
-  <div class="card">
-    <h3>Wall-Clock Total</h3>
-    <div class="value">2714.3s <span style="font-size:0.9rem;color:var(--text-muted)">vs</span> 27.8s</div>
-    <div class="sub"><span class="badge badge-managed">Managed</span> vs <span class="badge badge-standard">Standard</span> &mdash; <span class="speedup">0.01x</span></div>
-  </div>
 </div>
 
 <!-- Cost Estimation Cards -->
@@ -144,7 +139,6 @@
     <li>End-to-end per-image processing was <strong>12.33x faster</strong> on managed instances.</li>
     <li>Across all 2540 managed invocations, total Lambda compute time was <strong>2015.6s</strong> vs <strong>24848.4s</strong> for standard.</li>
     <li>Each invocation ran <strong>10 inference iterations</strong> of MobileNet V2 (ONNX) via OpenCV DNN.</li>
-    <li>Wall-clock processing of all 508 images per iteration averaged <strong>542.9s</strong> (managed) vs <strong>5.6s</strong> (standard).</li>
     <li>Estimated compute cost: <strong>$0.115437</strong> (managed) vs <strong>$1.657071</strong> (serverless) — <strong>93.0% savings</strong> with managed instances.</li>
   </ul>
 </div>
@@ -169,15 +163,6 @@
   <div class="direction">&#9660; Lower is better &mdash; shows where time is spent per image</div>
   <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
 </div>
-
-<!-- Chart 4: Wall-Clock Per Iteration -->
-
-<div class="chart-card">
-  <h2>Wall-Clock Time Per Iteration (508 images each)</h2>
-  <div class="direction">&#9660; Lower is better &mdash; real-world time from upload to last result collected</div>
-  <div class="chart-wrap"><canvas id="chartWall"></canvas></div>
-</div>
-
 
 <!-- Chart 5: Per-Image Total Time Distribution -->
 <div class="chart-card">
@@ -259,7 +244,6 @@
       <tr><td>Sum of Lambda processing</td><td>2015566.9 ms</td><td>24848391.7 ms</td><td class="speedup">12.33x</td></tr>
       <tr><td>Sum of inference time</td><td>1720502.6 ms</td><td>23168108.1 ms</td><td class="speedup">13.47x</td></tr>
       <tr><td>Images processed</td><td>2540</td><td>2540</td><td>&mdash;</td></tr>
-      <tr><td>Wall-clock total</td><td>2714.3 s</td><td>27.8 s</td><td class="speedup">0.01x</td></tr>
     </tbody>
   </table>
 </div>
@@ -416,13 +400,6 @@
   <div class="chart-wrap"><canvas id="chartCompBreakdown"></canvas></div>
 </div>
 
-<div class="chart-card">
-  <h2>Intel vs AMD: Wall-Clock Time Per Iteration</h2>
-  <div class="direction">&#9660; Lower is better &mdash; real-world time per batch of 508 images</div>
-  <div class="chart-wrap"><canvas id="chartCompWall"></canvas></div>
-</div>
-
-
 <!-- Competitive Detailed Per-Image Metrics Table -->
 <div class="chart-card">
   <h2>Intel vs AMD: Detailed Per-Image Average Metrics</h2>
@@ -458,7 +435,6 @@
       <tr><td>Sum of Lambda processing</td><td>2015566.9 ms</td><td>8141932.5 ms</td><td class="speedup">4.04x</td></tr>
       <tr><td>Sum of inference time</td><td>1720502.6 ms</td><td>7794536.7 ms</td><td class="speedup">4.53x</td></tr>
       <tr><td>Images processed</td><td>2540</td><td>2540</td><td>&mdash;</td></tr>
-      <tr><td>Wall-clock total</td><td>2714.3 s</td><td>434.1 s</td><td class="speedup">0.16x</td></tr>
     </tbody>
   </table>
 </div>
@@ -554,25 +530,6 @@ new Chart(document.getElementById('chartBreakdown'), {
     }
   }
 });
-
-// Chart 4: Wall-clock per iteration
-
-new Chart(document.getElementById('chartWall'), {
-  type: 'line',
-  data: {
-    labels: ["Iter 1", "Iter 2", "Iter 3", "Iter 4", "Iter 5"],
-    datasets: [
-      { label: 'Managed (Intel Xeon 7i)', data: [558.42, 506.81, 550.74, 546.11, 552.19], borderColor: MANAGED_COLOR, backgroundColor: 'rgba(0,104,181,0.1)', fill: true, tension: 0.3 },
-      { label: 'Standard (Serverless)', data: [5.92, 5.67, 5.1, 5.19, 5.93], borderColor: STANDARD_COLOR, backgroundColor: 'rgba(108,117,125,0.1)', fill: true, tension: 0.3 },
-    ]
-  },
-  options: {
-    responsive: true,
-    plugins: { legend: { position: 'top' } },
-    scales: { y: { beginAtZero: true, title: { display: true, text: 'Seconds (lower is better)' } } }
-  }
-});
-
 
 // Chart 5: Distribution scatter
 function drawDist(canvasId, data, label, color) {
@@ -748,24 +705,6 @@ new Chart(document.getElementById("chartCompBreakdown"), {
     }
   }
 });
-
-// Competitive Chart 4: Wall-clock per iteration Intel vs AMD
-new Chart(document.getElementById("chartCompWall"), {
-  type: "line",
-  data: {
-    labels: ["Iter 1", "Iter 2", "Iter 3", "Iter 4", "Iter 5"],
-    datasets: [
-      { label: "Intel (c7i Xeon 7i)", data: [558.42, 506.81, 550.74, 546.11, 552.19], borderColor: MANAGED_COLOR, backgroundColor: "rgba(0,104,181,0.1)", fill: true, tension: 0.3 },
-      { label: "AMD (c7a EPYC)", data: [255.68, 156.21, 5.66, 10.41, 6.09], borderColor: AMD_COLOR, backgroundColor: "rgba(237,28,36,0.1)", fill: true, tension: 0.3 },
-    ]
-  },
-  options: {
-    responsive: true,
-    plugins: { legend: { position: "top" } },
-    scales: { y: { beginAtZero: true, title: { display: true, text: "Seconds (lower is better)" } } }
-  }
-});
-
 
 </script>
 </body>

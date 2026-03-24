@@ -792,16 +792,6 @@ def print_results(managed, standard, amd_results=None, batch_size=1,
 
     print(f"  {'Images processed':<35} {len(managed):>14} {len(standard):>14}")
 
-    if managed_wall_times and standard_wall_times:
-        m_wall = sum(managed_wall_times)
-        s_wall = sum(standard_wall_times)
-        speedup = s_wall / m_wall if m_wall > 0 else float("inf")
-        print(f"  {'Wall-clock total (s)':<35} {m_wall:>14.1f} {s_wall:>14.1f} {speedup:>9.2f}x")
-        m_avg_wall = m_wall / len(managed_wall_times)
-        s_avg_wall = s_wall / len(standard_wall_times)
-        speedup = s_avg_wall / m_avg_wall if m_avg_wall > 0 else float("inf")
-        print(f"  {'Wall-clock avg per iteration (s)':<35} {m_avg_wall:>14.1f} {s_avg_wall:>14.1f} {speedup:>9.2f}x")
-
     print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
 
     # --- Compute cost comparison ---
@@ -881,11 +871,6 @@ def print_results(managed, standard, amd_results=None, batch_size=1,
         speedup_val = a_inf_ms / m_inf_ms if m_inf_ms > 0 else float("inf")
         print(f"  {'Sum of inference time (ms)':<35} {m_inf_ms:>14.0f} {a_inf_ms:>14.0f} {speedup_val:>9.2f}x")
         print(f"  {'Images processed':<35} {len(managed):>14} {len(amd_results):>14}")
-        if managed_wall_times and amd_wall_times:
-            m_wall = sum(managed_wall_times)
-            a_wall = sum(amd_wall_times)
-            speedup_val = a_wall / m_wall if m_wall > 0 else float("inf")
-            print(f"  {'Wall-clock total (s)':<35} {m_wall:>14.1f} {a_wall:>14.1f} {speedup_val:>9.2f}x")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
 
         if competitive_cost:
@@ -979,12 +964,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
             a = _avg(amd_results, key)
             comp_speedups.append(round(a / m, 2) if m > 0 else 0)
 
-    # Per-iteration wall-clock times
-    wall_iter_labels = json.dumps([f"Iter {i+1}" for i in range(len(managed_wall_times))])
-    wall_managed = json.dumps([round(t, 2) for t in managed_wall_times])
-    wall_standard = json.dumps([round(t, 2) for t in standard_wall_times])
-    wall_amd = json.dumps([round(t, 2) for t in amd_wall_times])
-
     # Distribution of per-image total times (histogram data)
     m_totals = sorted([r["timing_ms"].get("total", 0) for r in managed])
     s_totals = sorted([r["timing_ms"].get("total", 0) for r in standard])
@@ -994,9 +973,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     s_total_sum = _total(standard, "total")
     m_inf_sum = _total(managed, "inference_total")
     s_inf_sum = _total(standard, "inference_total")
-    m_wall_total = round(sum(managed_wall_times), 1) if managed_wall_times else 0
-    s_wall_total = round(sum(standard_wall_times), 1) if standard_wall_times else 0
-    a_wall_total = round(sum(amd_wall_times), 1) if amd_wall_times else 0
 
     # Top predictions summary
     top_preds = {}
@@ -1099,37 +1075,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
                 f'<td class="speedup">{sp}x</td>'
                 f'<td>&#9660; Lower is better</td></tr>\n      '
             )
-
-    # Pre-compute competitive wall-clock chart HTML
-    comp_wall_html = ""
-    comp_wall_chart_js = ""
-    if amd_results and managed_wall_times:
-        comp_wall_html = (
-            f'<div class="chart-card">\n'
-            f'  <h2>Intel vs AMD: Wall-Clock Time Per Iteration</h2>\n'
-            f'  <div class="direction">&#9660; Lower is better &mdash; '
-            f'real-world time per batch of {batch_size} images</div>\n'
-            f'  <div class="chart-wrap"><canvas id="chartCompWall"></canvas></div>\n'
-            f'</div>\n'
-        )
-        comp_wall_chart_js = (
-            f'// Competitive Chart 4: Wall-clock per iteration Intel vs AMD\n'
-            f'new Chart(document.getElementById("chartCompWall"), {{\n'
-            f'  type: "line",\n'
-            f'  data: {{\n'
-            f'    labels: {wall_iter_labels},\n'
-            f'    datasets: [\n'
-            f'      {{ label: "Intel (c7i Xeon 7i)", data: {wall_managed}, borderColor: MANAGED_COLOR, backgroundColor: "rgba(0,104,181,0.1)", fill: true, tension: 0.3 }},\n'
-            f'      {{ label: "AMD (c7a EPYC)", data: {wall_amd}, borderColor: AMD_COLOR, backgroundColor: "rgba(237,28,36,0.1)", fill: true, tension: 0.3 }},\n'
-            f'    ]\n'
-            f'  }},\n'
-            f'  options: {{\n'
-            f'    responsive: true,\n'
-            f'    plugins: {{ legend: {{ position: "top" }} }},\n'
-            f'    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: "Seconds (lower is better)" }} }} }}\n'
-            f'  }}\n'
-            f'}});\n'
-        )
 
     report_html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -1241,11 +1186,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     <div class="value speedup">{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x</div>
     <div class="sub">Avg total per image: <span class="badge badge-managed">{_avg(managed, 'total')} ms</span> vs <span class="badge badge-standard">{_avg(standard, 'total')} ms</span></div>
   </div>
-  <div class="card">
-    <h3>Wall-Clock Total</h3>
-    <div class="value">{m_wall_total}s <span style="font-size:0.9rem;color:var(--text-muted)">vs</span> {s_wall_total}s</div>
-    <div class="sub"><span class="badge badge-managed">Managed</span> vs <span class="badge badge-standard">Standard</span> &mdash; <span class="speedup">{_safe_speedup(m_wall_total, s_wall_total)}x</span></div>
-  </div>
 </div>
 
 <!-- Cost Estimation Cards -->
@@ -1302,15 +1242,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
   <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
 </div>
 
-<!-- Chart 4: Wall-Clock Per Iteration -->
-{"" if not managed_wall_times else f'''
-<div class="chart-card">
-  <h2>Wall-Clock Time Per Iteration ({batch_size} images each)</h2>
-  <div class="direction">&#9660; Lower is better &mdash; real-world time from upload to last result collected</div>
-  <div class="chart-wrap"><canvas id="chartWall"></canvas></div>
-</div>
-'''}
-
 <!-- Chart 5: Per-Image Total Time Distribution -->
 <div class="chart-card">
   <h2>Per-Image Total Processing Time Distribution</h2>
@@ -1355,7 +1286,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
       <tr><td>Sum of Lambda processing</td><td>{round(m_total_sum, 1)} ms</td><td>{round(s_total_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_total_sum, s_total_sum)}x</td></tr>
       <tr><td>Sum of inference time</td><td>{round(m_inf_sum, 1)} ms</td><td>{round(s_inf_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_inf_sum, s_inf_sum)}x</td></tr>
       <tr><td>Images processed</td><td>{len(managed)}</td><td>{len(standard)}</td><td>&mdash;</td></tr>
-      <tr><td>Wall-clock total</td><td>{m_wall_total} s</td><td>{s_wall_total} s</td><td class="speedup">{_safe_speedup(m_wall_total, s_wall_total)}x</td></tr>
     </tbody>
   </table>
 </div>
@@ -1492,8 +1422,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
   <div class="chart-wrap"><canvas id="chartCompBreakdown"></canvas></div>
 </div>
 
-{comp_wall_html}
-
 <!-- Competitive Detailed Per-Image Metrics Table -->
 <div class="chart-card">
   <h2>Intel vs AMD: Detailed Per-Image Average Metrics</h2>
@@ -1522,7 +1450,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
       <tr><td>Sum of Lambda processing</td><td>{round(_total(managed, "total"), 1)} ms</td><td>{round(_total(amd_results, "total"), 1)} ms</td><td class="speedup">{_safe_speedup(_total(managed, "total"), _total(amd_results, "total"))}x</td></tr>
       <tr><td>Sum of inference time</td><td>{round(_total(managed, "inference_total"), 1)} ms</td><td>{round(_total(amd_results, "inference_total"), 1)} ms</td><td class="speedup">{_safe_speedup(_total(managed, "inference_total"), _total(amd_results, "inference_total"))}x</td></tr>
       <tr><td>Images processed</td><td>{len(managed)}</td><td>{len(amd_results)}</td><td>&mdash;</td></tr>
-      <tr><td>Wall-clock total</td><td>{m_wall_total} s</td><td>{a_wall_total} s</td><td class="speedup">{_safe_speedup(m_wall_total, a_wall_total)}x</td></tr>
     </tbody>
   </table>
 </div>
@@ -1602,25 +1529,6 @@ new Chart(document.getElementById('chartBreakdown'), {{
     }}
   }}
 }});
-
-// Chart 4: Wall-clock per iteration
-{"" if not managed_wall_times else f'''
-new Chart(document.getElementById('chartWall'), {{
-  type: 'line',
-  data: {{
-    labels: {wall_iter_labels},
-    datasets: [
-      {{ label: 'Managed (Intel Xeon 7i)', data: {wall_managed}, borderColor: MANAGED_COLOR, backgroundColor: 'rgba(0,104,181,0.1)', fill: true, tension: 0.3 }},
-      {{ label: 'Standard (Serverless)', data: {wall_standard}, borderColor: STANDARD_COLOR, backgroundColor: 'rgba(108,117,125,0.1)', fill: true, tension: 0.3 }},
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: 'top' }} }},
-    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: 'Seconds (lower is better)' }} }} }}
-  }}
-}});
-'''}
 
 // Chart 5: Distribution scatter
 function drawDist(canvasId, data, label, color) {{
@@ -1797,7 +1705,6 @@ new Chart(document.getElementById("chartCompBreakdown"), {{
   }}
 }});
 
-{comp_wall_chart_js}
 '''}
 </script>
 </body>

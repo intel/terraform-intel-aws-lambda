@@ -124,9 +124,11 @@ Edit `terraform.tfvars`:
 > You must provide your own existing AWS networking values for this deployment:
 > - `vpc_id`: your target VPC ID
 > - `subnet_ids`: private subnet IDs in that VPC (recommended in at least two AZs)
+>
+> Use **private subnets with a NAT Gateway** for outbound internet access. The Lambda managed instances need outbound connectivity to reach S3 and other AWS services. Your local machine does not need direct network access to these subnets — the benchmark script communicates entirely via AWS APIs (S3, Lambda) using your configured AWS credentials.
 
 ```hcl
-owner_email = "your.email@domain.com"
+owner_email = "your.email@domain.com"  # REQUIRED: used for resource tagging
 
 region = "us-east-1"
 name   = "intel-lambda-resnet50"
@@ -167,6 +169,24 @@ num_instances = 4   # Concurrent inference threads
 </details>
 
 ### Step 4: Deploy with Terraform
+
+> [!WARNING]
+> **Docker must be running** before you run `terraform apply`. The deployment builds and pushes a Docker container image to ECR — if Docker is not running, the build step will fail.
+>
+> Start Docker if it isn't already running:
+> ```bash
+> # macOS
+> open -a Docker
+>
+> # Linux (Docker Engine via systemd)
+> sudo systemctl start docker
+>
+> # Verify Docker is running
+> docker info >/dev/null 2>&1 && echo "Docker is running" || echo "Docker is NOT running"
+> ```
+
+> [!NOTE]
+> This deployment uses a `local-exec` provisioner with a **bash** shell. It is designed to run in a **bash-compatible terminal** (Linux, macOS Terminal, Git Bash, WSL). It will **not work** in PowerShell or Windows Command Prompt.
 
 ```bash
 terraform init
