@@ -1228,6 +1228,13 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
   <div class="chart-wrap"><canvas id="chartAvg"></canvas></div>
 </div>
 
+<!-- Chart 1b: Simplified mode comparison (stacked categories) -->
+<div class="chart-card">
+  <h2>Per-Image Timing by Mode (Simplified View)</h2>
+  <div class="direction">Two bars only: Managed vs Standard. Colors show where total time is spent by category.</div>
+  <div class="chart-wrap"><canvas id="chartNormalizedGain"></canvas></div>
+</div>
+
 <!-- Chart 2: Speedup Factor -->
 <div class="chart-card">
   <h2>Speedup Factor (Standard / Managed)</h2>
@@ -1483,6 +1490,29 @@ new Chart(document.getElementById('chartAvg'), {{
     responsive: true,
     plugins: {{ legend: {{ position: 'top' }} }},
     scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: 'Milliseconds (lower is better)' }} }} }}
+  }}
+}});
+
+// Chart 1b: Simplified stacked mode view (Managed vs Standard)
+new Chart(document.getElementById('chartNormalizedGain'), {{
+  type: 'bar',
+  data: {{
+    labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
+    datasets: [
+      {",".join(f'{{ label: "{breakdown_labels[i]}", data: [{m_breakdown[i]}, {s_breakdown[i]}], backgroundColor: "hsl({(i*55)%360} 70% 55%)", borderColor: "hsl({(i*55)%360} 70% 40%)", borderWidth: 1 }}' for i in range(len(breakdown_keys)))}
+    ]
+  }},
+  options: {{
+    responsive: true,
+    plugins: {{ legend: {{ position: 'top' }} }},
+    scales: {{
+      x: {{ stacked: true }},
+      y: {{
+        beginAtZero: true,
+        stacked: true,
+        title: {{ display: true, text: 'Milliseconds (lower is better)' }}
+      }}
+    }}
   }}
 }});
 
