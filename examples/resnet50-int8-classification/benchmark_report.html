@@ -3,57 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ResNet-50 v1.5 INT8 Benchmark — Intel Managed vs Standard Serverless vs AMD</title>
+<title>ResNet-50 v1.5 INT8 Benchmark</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
-  :root {
-    --intel-blue: #0068B5;
-    --intel-light: #00AEEF;
-    --amd-red: #ED1C24;
-    --standard-gray: #6C757D;
-    --bg: #F8F9FA;
-    --card-bg: #FFFFFF;
-    --text: #212529;
-    --text-muted: #6C757D;
-    --green: #28A745;
-    --border: #DEE2E6;
-  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-  .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
-  header { background: linear-gradient(135deg, var(--intel-blue), #004A8F); color: white; padding: 32px 0; margin-bottom: 24px; border-radius: 8px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #F8F9FA; color: #212529; line-height: 1.6; }
+  .container { max-width: 960px; margin: 0 auto; padding: 24px; }
+  header { background: linear-gradient(135deg, #0068B5, #004A8F); color: white; padding: 32px 0; margin-bottom: 32px; border-radius: 8px; }
   header .container { padding: 0 32px; }
-  header h1 { font-size: 1.8rem; margin-bottom: 8px; }
-  header p { opacity: 0.85; font-size: 0.95rem; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
-  .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 20px; text-align: center; }
-  .card h3 { font-size: 0.8rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; letter-spacing: 0.5px; }
-  .card .value { font-size: 2.2rem; font-weight: 700; }
-  .card .sub { font-size: 0.82rem; color: var(--text-muted); margin-top: 4px; }
-  .speedup { color: var(--green); }
-  .chart-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 24px; margin-bottom: 24px; }
-  .chart-card h2 { font-size: 1.15rem; margin-bottom: 4px; }
-  .chart-card .direction { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 16px; font-style: italic; }
-  .chart-wrap { position: relative; width: 100%; height: 400px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
-  th { background: var(--bg); font-weight: 600; }
-  th:first-child, td:first-child { text-align: left; }
-  tr:hover td { background: #F1F3F5; }
-  .section-header { background: var(--card-bg); border: 2px solid var(--intel-blue); border-radius: 8px; padding: 16px 24px; margin: 32px 0 16px 0; }
-  .section-header h2 { font-size: 1.3rem; color: var(--intel-blue); margin: 0; }
-  .section-header.competitive { border-color: var(--amd-red); }
-  .section-header.competitive h2 { color: var(--amd-red); }
-  .insight { background: #E8F5E9; border-left: 4px solid var(--green); padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 24px; }
-  .insight h3 { color: var(--green); margin-bottom: 8px; }
-  .insight.competitive { background: #E7F3FF; border-left-color: var(--intel-blue); }
-  .insight.competitive h3 { color: var(--intel-blue); }
-  .insight ul { margin-left: 20px; }
-  .insight li { margin-bottom: 4px; }
-  .baseline-note { font-size: 0.78rem; color: var(--text-muted); text-align: center; margin-top: 8px; }
-  footer { text-align: center; color: var(--text-muted); font-size: 0.8rem; padding: 24px 0; border-top: 1px solid var(--border); margin-top: 32px; }
-  @media (max-width: 768px) { .chart-wrap { height: 300px; } }
+  header h1 { font-size: 1.6rem; margin-bottom: 4px; }
+  header p { opacity: 0.8; font-size: 0.9rem; }
+  section { margin-bottom: 48px; }
+  section h2 { font-size: 1.2rem; color: #0068B5; margin-bottom: 16px; border-bottom: 2px solid #0068B5; padding-bottom: 8px; }
+  section h2.amd { color: #ED1C24; border-color: #ED1C24; }
+  .chart-wrap { position: relative; width: 100%; height: 420px; background: #fff; border: 1px solid #DEE2E6; border-radius: 8px; padding: 16px; }
+  .note { font-size: 0.78rem; color: #6C757D; text-align: center; margin-top: 8px; }
+  footer { text-align: center; color: #6C757D; font-size: 0.78rem; padding: 16px 0; border-top: 1px solid #DEE2E6; margin-top: 32px; }
 </style>
 </head>
 <body>
@@ -61,424 +27,118 @@
 <header>
   <div class="container">
     <h1>ResNet-50 v1.5 INT8 Classification Benchmark</h1>
-    <p>Intel Managed Instance vs Standard Serverless vs AMD Managed &mdash; 2026-04-07 16:23:49 UTC</p>
-    <p style="opacity:0.7;font-size:0.88rem">Model: ResNet-50 v1.5 (INT8, OpenVINO IR) &bull; Batch Size: 4 &bull; Instances: 4 &bull; 10 iterations/image</p>
+    <p>Intel Managed Instance vs Standard Serverless vs AMD Managed &mdash; 2026-04-07</p>
   </div>
 </header>
 
 <div class="container">
 
-<!-- ============================================================= -->
-<!-- SECTION 1: Intel Managed vs Standard Serverless                -->
-<!-- ============================================================= -->
-<div class="section-header">
-  <h2>Intel Managed Instance vs Standard Serverless</h2>
-</div>
+<section>
+  <h2>Managed Instance vs Standard Serverless &mdash; Normalized Speedup</h2>
+  <div class="chart-wrap"><canvas id="chartManaged"></canvas></div>
+  <p class="note">Baseline (1.0x): Standard Serverless Lambda. Higher is better.</p>
+</section>
 
-<div class="grid">
-  <div class="card">
-    <h3>Inference Speedup</h3>
-    <div class="value speedup">12.32x</div>
-    <div class="sub">69.41 ms managed vs 855.14 ms serverless</div>
-  </div>
-  <div class="card">
-    <h3>End-to-End Speedup</h3>
-    <div class="value speedup">11.50x</div>
-    <div class="sub">852.52 ms managed vs 9,801.40 ms serverless</div>
-  </div>
-  <div class="card">
-    <h3>Cost Savings</h3>
-    <div class="value speedup">92.6%</div>
-    <div class="sub">$0.000049/img managed vs $0.000654/img serverless</div>
-  </div>
-</div>
-
-<!-- Normalized Speedup Chart -->
-<div class="chart-card">
-  <h2>Normalized Latency Speedup &mdash; Managed Instance vs Standard Serverless</h2>
-  <div class="direction">&#9650; Higher is better &mdash; Standard Serverless = 1.0x baseline</div>
-  <div class="chart-wrap"><canvas id="chartSpeedupManaged"></canvas></div>
-  <p class="baseline-note">Baseline: Standard Serverless Lambda (Intel Xeon @ 2.50 GHz, 2 vCPUs). Managed: Intel Xeon Platinum 8488C (c7i.xlarge, 4 vCPUs).</p>
-</div>
-
-<!-- Cost Comparison Chart -->
-<div class="chart-card">
-  <h2>Cost per Image &mdash; Managed Instance vs Standard Serverless</h2>
-  <div class="direction">&#9660; Lower is better</div>
-  <div class="chart-wrap" style="height:280px;"><canvas id="chartCostManaged"></canvas></div>
-</div>
-
-<!-- Metrics Table -->
-<div class="chart-card">
-  <h2>Detailed Metrics</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Managed (ms)</th><th>Standard (ms)</th><th>Speedup</th></tr></thead>
-    <tbody>
-      <tr><td>Inference (avg/iter)</td><td>69.41</td><td>855.14</td><td class="speedup">12.32x</td></tr>
-      <tr><td>Inference (total)</td><td>724.16</td><td>9,110.28</td><td class="speedup">12.58x</td></tr>
-      <tr><td>Preprocessing</td><td>3.57</td><td>21.72</td><td class="speedup">6.08x</td></tr>
-      <tr><td>Model Load</td><td>2.30</td><td>473.61</td><td class="speedup">205.92x</td></tr>
-      <tr><td>Download</td><td>75.02</td><td>110.11</td><td class="speedup">1.47x</td></tr>
-      <tr><td>Upload</td><td>47.46</td><td>85.68</td><td class="speedup">1.81x</td></tr>
-      <tr style="font-weight:600"><td>End-to-End Total</td><td>852.52</td><td>9,801.40</td><td class="speedup">11.50x</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<!-- Cost Table -->
-<div class="chart-card">
-  <h2>Cost Comparison</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Managed</th><th>Standard Serverless</th></tr></thead>
-    <tbody>
-      <tr><td>Total compute cost</td><td>$0.123249</td><td>$1.660215</td></tr>
-      <tr><td>Cost per image</td><td>$0.00004881</td><td>$0.00065363</td></tr>
-      <tr><td>Images processed</td><td>2,525</td><td>2,540</td></tr>
-      <tr><td>Compute time</td><td>2,152.6 s</td><td>99,582.2 GB-s</td></tr>
-      <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="speedup" style="text-align:center">92.6% lower for managed at this workload</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<!-- ============================================================= -->
-<!-- SECTION 2: Break-Even Analysis                                 -->
-<!-- ============================================================= -->
-<div class="section-header">
-  <h2>Break-Even Analysis</h2>
-</div>
-
-<div style="background:#E8F5E9;border-left:4px solid var(--green);padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
-  <strong>Break-even throughput: 314 images/hour</strong><br>
-  <span style="font-size:0.9rem;color:var(--text-muted);">
-    Below this &rarr; serverless is cheaper (pay only for what you use).<br>
-    Above this &rarr; managed is cheaper (fixed EC2 cost is amortised).
-  </span>
-</div>
-
-<div class="chart-card">
-  <h2>Managed vs Serverless Cost Curve</h2>
-  <div class="direction">Cost per hour as a function of throughput</div>
+<section>
+  <h2>Break-Even Analysis &mdash; Cost per Hour</h2>
   <div class="chart-wrap"><canvas id="chartBreakeven"></canvas></div>
+  <p class="note">Break-even at ~314 images/hour. Below: serverless cheaper. Above: managed cheaper.</p>
+</section>
+
+<section>
+  <h2 class="amd">Intel Managed vs AMD Managed &mdash; Normalized Speedup</h2>
+  <div class="chart-wrap"><canvas id="chartAMD"></canvas></div>
+  <p class="note">Baseline (1.0x): AMD EPYC c7a.xlarge. Higher is better.</p>
+</section>
+
 </div>
 
-<div class="chart-card">
-  <h2>Intel c7i Instance Size Comparison</h2>
-  <p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:12px;">Projected cost and break-even across c7i sizes. Larger instances may process faster, reducing actual per-image cost.</p>
-  <table>
-    <thead><tr><th>Instance</th><th>vCPUs</th><th>RAM</th><th>$/hr + 15%</th><th>Cost/Image</th><th>Break-Even</th></tr></thead>
-    <tbody>
-      <tr><td><strong>c7i.xlarge</strong></td><td>4</td><td>8 GB</td><td>$0.2053</td><td>$0.0000488</td><td>314 img/hr</td></tr>
-      <tr><td><strong>c7i.2xlarge</strong></td><td>8</td><td>16 GB</td><td>$0.4105</td><td>$0.0000974</td><td>628 img/hr</td></tr>
-      <tr><td><strong>c7i.4xlarge</strong></td><td>16</td><td>32 GB</td><td>$0.8211</td><td>$0.0001946</td><td>1,256 img/hr</td></tr>
-      <tr style="background:var(--bg)"><td><strong>Serverless</strong></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>$0.0006536</td><td>&mdash;</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<!-- ============================================================= -->
-<!-- SECTION 3: Intel Managed vs AMD Managed                        -->
-<!-- ============================================================= -->
-<div class="section-header competitive">
-  <h2>Intel Managed Instance vs AMD Managed Instance</h2>
-</div>
-
-<div class="grid">
-  <div class="card">
-    <h3>Inference Speedup</h3>
-    <div class="value speedup">4.39x</div>
-    <div class="sub">69.41 ms Intel vs 304.92 ms AMD</div>
-  </div>
-  <div class="card">
-    <h3>End-to-End Speedup</h3>
-    <div class="value speedup">3.85x</div>
-    <div class="sub">852.52 ms Intel vs 3,278.58 ms AMD</div>
-  </div>
-  <div class="card">
-    <h3>Cost Savings</h3>
-    <div class="value speedup">77.5%</div>
-    <div class="sub">$0.000049/img Intel vs $0.000215/img AMD</div>
-  </div>
-</div>
-
-<!-- Normalized Speedup Chart -->
-<div class="chart-card">
-  <h2>Normalized Latency Speedup &mdash; Intel vs AMD</h2>
-  <div class="direction">&#9650; Higher is better &mdash; AMD c7a = 1.0x baseline</div>
-  <div class="chart-wrap"><canvas id="chartSpeedupAMD"></canvas></div>
-  <p class="baseline-note">Baseline: AMD EPYC c7a.xlarge (4 vCPUs). Intel: Xeon Platinum 8488C c7i.xlarge (4 vCPUs). Both use identical Lambda managed instance configuration.</p>
-</div>
-
-<!-- Cost Comparison Chart -->
-<div class="chart-card">
-  <h2>Cost per Image &mdash; Intel vs AMD</h2>
-  <div class="direction">&#9660; Lower is better</div>
-  <div class="chart-wrap" style="height:280px;"><canvas id="chartCostAMD"></canvas></div>
-</div>
-
-<!-- Metrics Table -->
-<div class="chart-card">
-  <h2>Detailed Metrics</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Intel (ms)</th><th>AMD (ms)</th><th>Speedup</th></tr></thead>
-    <tbody>
-      <tr><td>Inference (avg/iter)</td><td>69.41</td><td>304.92</td><td class="speedup">4.39x</td></tr>
-      <tr><td>Inference (total)</td><td>724.16</td><td>3,128.93</td><td class="speedup">4.32x</td></tr>
-      <tr><td>Preprocessing</td><td>3.57</td><td>2.60</td><td style="color:var(--amd-red)">0.73x</td></tr>
-      <tr><td>Model Load</td><td>2.30</td><td>4.41</td><td class="speedup">1.92x</td></tr>
-      <tr><td>Download</td><td>75.02</td><td>85.78</td><td class="speedup">1.14x</td></tr>
-      <tr><td>Upload</td><td>47.46</td><td>56.86</td><td class="speedup">1.20x</td></tr>
-      <tr style="font-weight:600"><td>End-to-End Total</td><td>852.52</td><td>3,278.58</td><td class="speedup">3.85x</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<!-- Cost Table -->
-<div class="chart-card">
-  <h2>Cost Comparison</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>
-    <tbody>
-      <tr><td>Total compute cost</td><td>$0.123249</td><td>$0.546594</td></tr>
-      <tr><td>Cost per image</td><td>$0.00004881</td><td>$0.00021519</td></tr>
-      <tr><td>Images processed</td><td>2,525</td><td>2,540</td></tr>
-      <tr><td>Compute time</td><td>2,152.6 s</td><td>8,327.6 s</td></tr>
-      <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="speedup" style="text-align:center">77.5% lower for Intel c7i at this workload</td></tr>
-    </tbody>
-  </table>
-</div>
-
-</div><!-- /.container -->
-
-<footer>
-  <p>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; 2026-04-07 16:23:49 UTC</p>
-</footer>
+<footer>Generated by benchmark.py &mdash; 2026-04-07 16:23:49 UTC</footer>
 
 <script>
-// ============================================================
-// Data
-// ============================================================
-const INTEL_BLUE = '#0068B5';
-const INTEL_BG   = 'rgba(0, 104, 181, 0.85)';
-const GRAY       = '#6C757D';
-const GRAY_BG    = 'rgba(108, 117, 125, 0.35)';
-const AMD_RED    = '#ED1C24';
-const AMD_BG     = 'rgba(237, 28, 36, 0.85)';
-const GREEN      = '#28A745';
+const BLUE = '#0068B5', BLUE_BG = 'rgba(0,104,181,0.85)';
+const GRAY = '#6C757D', GRAY_BG = 'rgba(108,117,125,0.35)';
+const RED  = '#ED1C24', RED_BG  = 'rgba(237,28,36,0.35)';
 
-const CATEGORIES = ['Inference', 'Preprocessing', 'Model Load', 'I/O', 'End-to-End'];
+const CATS = ['Inference','Preprocessing','Model Load','I/O','End-to-End'];
 
-// Raw data — index: [Inference avg/iter, Preprocessing, Model Load, I/O (download+upload), Total]
-const managed  = [69.41, 3.57, 2.3, 75.02 + 47.46, 852.52];
-const standard = [855.14, 21.72, 473.61, 110.11 + 85.68, 9801.4];
-const amd      = [304.92, 2.6, 4.41, 85.78 + 56.86, 3278.58];
+const managed  = [69.41, 3.57, 2.3, 122.48, 852.52];
+const standard = [855.14, 21.72, 473.61, 195.79, 9801.4];
+const amd      = [304.92, 2.6, 4.41, 142.64, 3278.58];
 
-// Speedups
-const speedupVsStandard = standard.map((v, i) => Number((v / managed[i]).toFixed(2)));
-const speedupVsAMD      = amd.map((v, i) => Number((v / managed[i]).toFixed(2)));
+const sVsStd = standard.map((v,i) => +(v / managed[i]).toFixed(2));
+const sVsAMD = amd.map((v,i) => +(v / managed[i]).toFixed(2));
 
-// ============================================================
-// Helper: draw a normalized speedup chart (Intel blog style)
-// ============================================================
-function drawNormalizedSpeedup(canvasId, speedups, baselineLabel, baselineColor, baselineBg, barLabel, barColor, barBg) {
-  const baseline = speedups.map(() => 1);
-  // Plugin to draw value labels on bars
-  const valueLabelPlugin = {
-    id: 'valueLabelPlugin_' + canvasId,
+function normalizedChart(id, speedups, baseLbl, baseColor, baseBg, barLbl, barColor, barBg) {
+  const plugin = {
+    id: 'lbl_' + id,
     afterDatasetsDraw(chart) {
       const ctx = chart.ctx;
-      const meta = chart.getDatasetMeta(1); // the speedup bars
+      const meta = chart.getDatasetMeta(1);
       ctx.save();
-      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.font = 'bold 13px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#1A1A1A';
-      meta.data.forEach((bar, i) => {
-        ctx.fillText(speedups[i] + 'x', bar.x, bar.y - 8);
-      });
+      ctx.fillStyle = '#111';
+      meta.data.forEach((bar, i) => { ctx.fillText(speedups[i] + 'x', bar.x, bar.y - 8); });
       ctx.restore();
     }
   };
-  new Chart(document.getElementById(canvasId), {
+  new Chart(document.getElementById(id), {
     type: 'bar',
     data: {
-      labels: CATEGORIES,
+      labels: CATS,
       datasets: [
-        {
-          label: baselineLabel + ' (1.0x)',
-          data: baseline,
-          backgroundColor: baselineBg,
-          borderColor: baselineColor,
-          borderWidth: 1,
-          barPercentage: 0.5,
-          categoryPercentage: 0.7
-        },
-        {
-          label: barLabel,
-          data: speedups,
-          backgroundColor: barBg,
-          borderColor: barColor,
-          borderWidth: 1,
-          barPercentage: 0.5,
-          categoryPercentage: 0.7
-        }
+        { label: baseLbl + ' (1.0x)', data: CATS.map(() => 1), backgroundColor: baseBg, borderColor: baseColor, borderWidth: 1, barPercentage: 0.5, categoryPercentage: 0.7 },
+        { label: barLbl, data: speedups, backgroundColor: barBg, borderColor: barColor, borderWidth: 1, barPercentage: 0.5, categoryPercentage: 0.7 }
       ]
     },
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
+      responsive: true, maintainAspectRatio: false,
       plugins: {
         legend: { position: 'top', labels: { usePointStyle: true, padding: 16 } },
-        tooltip: { callbacks: { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y + 'x' } },
-        annotation: {
-          annotations: {
-            baseline: {
-              type: 'line', yMin: 1, yMax: 1,
-              borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4],
-              label: { display: true, content: '1.0x baseline', position: 'start', backgroundColor: 'rgba(0,0,0,0.6)', color: '#fff', font: { size: 10 } }
-            }
-          }
-        }
+        tooltip: { callbacks: { label: c => c.dataset.label + ': ' + c.parsed.y + 'x' } },
+        annotation: { annotations: { base: { type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6,4], label: { display: true, content: '1.0x baseline', position: 'start', backgroundColor: 'rgba(0,0,0,0.6)', color: '#fff', font: { size: 10 } } } } }
       },
       scales: {
         x: { grid: { display: false } },
-        y: {
-          beginAtZero: true,
-          title: { display: true, text: 'Normalized Speedup', font: { weight: 'bold' } },
-          ticks: { callback: v => v + 'x' }
-        }
+        y: { beginAtZero: true, title: { display: true, text: 'Normalized Speedup', font: { weight: 'bold' } }, ticks: { callback: v => v + 'x' } }
       }
     },
-    plugins: [valueLabelPlugin]
+    plugins: [plugin]
   });
 }
 
-// ============================================================
-// Helper: draw a cost comparison chart
-// ============================================================
-function drawCostChart(canvasId, labels, values, colors, borderColors) {
-  const valueLabelPlugin = {
-    id: 'costLabel_' + canvasId,
-    afterDatasetsDraw(chart) {
-      const ctx = chart.ctx;
-      const meta = chart.getDatasetMeta(0);
-      ctx.save();
-      ctx.font = 'bold 12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#1A1A1A';
-      meta.data.forEach((bar, i) => {
-        ctx.fillText('$' + values[i].toFixed(6), bar.x, bar.y - 8);
-      });
-      ctx.restore();
-    }
-  };
-  new Chart(document.getElementById(canvasId), {
-    type: 'bar',
-    data: {
-      labels: labels,
-      datasets: [{
-        label: 'Cost per Image (USD)',
-        data: values,
-        backgroundColor: colors,
-        borderColor: borderColors,
-        borderWidth: 1,
-        barPercentage: 0.45
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: { label: ctx => '$' + ctx.parsed.y.toFixed(6) } }
-      },
-      scales: {
-        x: { grid: { display: false } },
-        y: {
-          beginAtZero: true,
-          title: { display: true, text: 'Cost per Image (USD)', font: { weight: 'bold' } },
-          ticks: { callback: v => '$' + v.toFixed(4) }
-        }
-      }
-    },
-    plugins: [valueLabelPlugin]
-  });
-}
+normalizedChart('chartManaged', sVsStd, 'Standard Serverless', GRAY, GRAY_BG, 'Managed (Intel Xeon)', BLUE, BLUE_BG);
+normalizedChart('chartAMD', sVsAMD, 'AMD (c7a)', RED, RED_BG, 'Intel (c7i)', BLUE, BLUE_BG);
 
-// ============================================================
-// Section 1: Managed vs Standard Serverless
-// ============================================================
-drawNormalizedSpeedup(
-  'chartSpeedupManaged',
-  speedupVsStandard,
-  'Standard Serverless', GRAY, GRAY_BG,
-  'Managed (Intel Xeon 8488C)', INTEL_BLUE, INTEL_BG
-);
-
-drawCostChart(
-  'chartCostManaged',
-  ['Managed (Intel c7i)', 'Standard Serverless'],
-  [0.00004881, 0.00065363],
-  [INTEL_BG, GRAY_BG],
-  [INTEL_BLUE, GRAY]
-);
-
-// ============================================================
-// Section 2: Break-Even Analysis
-// ============================================================
 (function() {
-  const points = [{"n":0,"managed":0.205275,"serverless":0},{"n":100,"managed":0.205295,"serverless":0.065363},{"n":200,"managed":0.205315,"serverless":0.130726},{"n":300,"managed":0.205335,"serverless":0.196088},{"n":400,"managed":0.205355,"serverless":0.261451},{"n":500,"managed":0.205375,"serverless":0.326814},{"n":600,"managed":0.205395,"serverless":0.392177},{"n":700,"managed":0.205415,"serverless":0.45754},{"n":800,"managed":0.205435,"serverless":0.522902},{"n":900,"managed":0.205455,"serverless":0.588265},{"n":1000,"managed":0.205475,"serverless":0.653628},{"n":1100,"managed":0.205495,"serverless":0.718991},{"n":1200,"managed":0.205515,"serverless":0.784354},{"n":1300,"managed":0.205535,"serverless":0.849716},{"n":1400,"managed":0.205555,"serverless":0.915079},{"n":1500,"managed":0.205575,"serverless":0.980442},{"n":1600,"managed":0.205595,"serverless":1.045805},{"n":1700,"managed":0.205615,"serverless":1.111168},{"n":1800,"managed":0.205635,"serverless":1.17653},{"n":1900,"managed":0.205655,"serverless":1.241893},{"n":2000,"managed":0.205675,"serverless":1.307256},{"n":2100,"managed":0.205695,"serverless":1.372619},{"n":2200,"managed":0.205715,"serverless":1.437982},{"n":2300,"managed":0.205735,"serverless":1.503345},{"n":2400,"managed":0.205755,"serverless":1.568707},{"n":2500,"managed":0.205775,"serverless":1.63407},{"n":2600,"managed":0.205795,"serverless":1.699433},{"n":2700,"managed":0.205815,"serverless":1.764796},{"n":2800,"managed":0.205835,"serverless":1.830159},{"n":2900,"managed":0.205855,"serverless":1.895521},{"n":3000,"managed":0.205875,"serverless":1.960884},{"n":3100,"managed":0.205895,"serverless":2.026247},{"n":3200,"managed":0.205915,"serverless":2.09161},{"n":3300,"managed":0.205935,"serverless":2.156973},{"n":3400,"managed":0.205955,"serverless":2.222335},{"n":3500,"managed":0.205975,"serverless":2.287698},{"n":3600,"managed":0.205995,"serverless":2.353061},{"n":3700,"managed":0.206015,"serverless":2.418424},{"n":3800,"managed":0.206035,"serverless":2.483787},{"n":3900,"managed":0.206055,"serverless":2.549149},{"n":4000,"managed":0.206075,"serverless":2.614512},{"n":4100,"managed":0.206095,"serverless":2.679875},{"n":4200,"managed":0.206115,"serverless":2.745238},{"n":4300,"managed":0.206135,"serverless":2.810601},{"n":4400,"managed":0.206155,"serverless":2.875963},{"n":4500,"managed":0.206175,"serverless":2.941326},{"n":4600,"managed":0.206195,"serverless":3.006689},{"n":4700,"managed":0.206215,"serverless":3.072052},{"n":4800,"managed":0.206235,"serverless":3.137415},{"n":4900,"managed":0.206255,"serverless":3.202777},{"n":5000,"managed":0.206275,"serverless":3.26814}];
-  const labels = points.map(p => p.n);
+  var pts = [];
+  for (var n = 0; n <= 5000; n += 100) {
+    pts.push({ n: n, managed: 0.205275 + n * 0.000000020, serverless: n * 0.00065363 });
+  }
+  var labels = pts.map(function(p) { return p.n; });
   new Chart(document.getElementById('chartBreakeven'), {
     type: 'line',
     data: {
       labels: labels,
       datasets: [
-        { label: 'Managed (EC2 + 15% fee)', data: points.map(p => p.managed), borderColor: INTEL_BLUE, backgroundColor: 'rgba(0,104,181,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 },
-        { label: 'Serverless (GB-sec)', data: points.map(p => p.serverless), borderColor: GRAY, backgroundColor: 'rgba(108,117,125,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }
+        { label: 'Managed (EC2 + 15%)', data: pts.map(function(p) { return p.managed; }), borderColor: BLUE, backgroundColor: 'rgba(0,104,181,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 },
+        { label: 'Serverless', data: pts.map(function(p) { return p.serverless; }), borderColor: GRAY, backgroundColor: 'rgba(108,117,125,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }
       ]
     },
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
+      responsive: true, maintainAspectRatio: false,
       plugins: {
         legend: { position: 'top' },
-        annotation: {
-          annotations: {
-            breakEvenLine: {
-              type: 'line',
-              xMin: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - 314) < Math.abs(prev - 314) ? curr : prev)),
-              xMax: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - 314) < Math.abs(prev - 314) ? curr : prev)),
-              borderColor: '#DC3545', borderWidth: 2, borderDash: [6, 4],
-              label: { display: true, content: 'Break-even: 314 img/hr', position: 'start', backgroundColor: '#DC3545', color: '#fff', font: { size: 11 } }
-            }
-          }
-        }
+        annotation: { annotations: { brk: { type: 'line', xMin: 3, xMax: 3, borderColor: '#DC3545', borderWidth: 2, borderDash: [6,4], label: { display: true, content: '314 img/hr', position: 'start', backgroundColor: '#DC3545', color: '#fff', font: { size: 11 } } } } }
       },
       scales: {
-        x: { title: { display: true, text: 'Images per Hour' }, ticks: { callback: function(val) { return labels[val] ? labels[val].toLocaleString() : ''; }, maxTicksLimit: 10 } },
-        y: { beginAtZero: true, title: { display: true, text: 'Cost per Hour (USD)' }, ticks: { callback: v => '$' + v.toFixed(4) } }
+        x: { title: { display: true, text: 'Images per Hour' }, ticks: { maxTicksLimit: 10 } },
+        y: { beginAtZero: true, title: { display: true, text: 'Cost per Hour (USD)' }, ticks: { callback: function(v) { return '$' + v.toFixed(2); } } }
       }
     }
   });
 })();
-
-// ============================================================
-// Section 3: Intel vs AMD
-// ============================================================
-drawNormalizedSpeedup(
-  'chartSpeedupAMD',
-  speedupVsAMD,
-  'AMD (c7a EPYC)', AMD_RED, 'rgba(237, 28, 36, 0.3)',
-  'Intel (c7i Xeon 8488C)', INTEL_BLUE, INTEL_BG
-);
-
-drawCostChart(
-  'chartCostAMD',
-  ['Intel (c7i)', 'AMD (c7a)'],
-  [0.00004881, 0.00021519],
-  [INTEL_BG, AMD_BG],
-  [INTEL_BLUE, AMD_RED]
-);
-
 </script>
 </body>
 </html>
