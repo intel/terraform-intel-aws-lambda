@@ -51,6 +51,10 @@
   .badge-s{background:#E0F7FF;color:#00A3D9}
   .badge-a{background:#E0F7FF;color:#00C7FD}
   .note{font-size:.76rem;color:var(--muted);text-align:center;margin-top:6px}
+  .pred-bar{display:flex;align-items:center;gap:8px;margin:4px 0}
+  .pred-bar .bar{height:18px;background:var(--blue-light);border-radius:3px;min-width:4px}
+  .pred-bar .label{font-size:.85rem;min-width:160px}
+  .pred-bar .count{font-size:.8rem;color:var(--muted)}
   footer{text-align:center;color:var(--muted);font-size:.78rem;padding:20px 0;border-top:1px solid var(--border);margin-top:28px}
 </style>
 </head>
@@ -131,6 +135,8 @@
     <li>Cost: <strong>$0.123</strong> managed vs <strong>$1.660</strong> standard &mdash; <strong>92.6%</strong> lower.</li>
   </ul>
 </div>
+
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> All charts below use geometric-mean normalization &mdash; the 1.0x baseline equals &radic;(A&times;B), so neither configuration is privileged as the reference.</p>
 
 <!-- Individual metric charts: 2 per row -->
 <div class="chart-row">
@@ -258,6 +264,24 @@
   </tbody>
 </table>
 
+<!-- Top Predictions -->
+<div class="chart-box">
+  <h2>Top Predicted Classes (Managed Lambda)</h2>
+  <div style="margin-top:12px;">
+    <div class="pred-bar"><span class="label">alp</span><div class="bar" style="width:100%"></div><span class="count">95 images</span></div>
+    <div class="pred-bar"><span class="label">valley</span><div class="bar" style="width:98%"></div><span class="count">94 images</span></div>
+    <div class="pred-bar"><span class="label">seashore</span><div class="bar" style="width:94%"></div><span class="count">90 images</span></div>
+    <div class="pred-bar"><span class="label">promontory</span><div class="bar" style="width:94%"></div><span class="count">90 images</span></div>
+    <div class="pred-bar"><span class="label">breakwater</span><div class="bar" style="width:73%"></div><span class="count">70 images</span></div>
+    <div class="pred-bar"><span class="label">cliff</span><div class="bar" style="width:73%"></div><span class="count">70 images</span></div>
+    <div class="pred-bar"><span class="label">lakeside</span><div class="bar" style="width:67%"></div><span class="count">64 images</span></div>
+    <div class="pred-bar"><span class="label">pier</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+    <div class="pred-bar"><span class="label">volcano</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+    <div class="pred-bar"><span class="label">suspension bridge</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+  </div>
+  <div class="desc">Top 10 ImageNet classes predicted across 958 managed Lambda invocations. Bar width proportional to the most frequent class (alp, 95 images).</div>
+</div>
+
 <!-- ================== SECTION 3: INTEL vs AMD ================== -->
 <div class="section-hdr"><h2>Comparison 2: Intel Managed vs AMD Managed</h2></div>
 
@@ -324,6 +348,8 @@
     <li>Cost: <strong>$0.00004881</strong>/img Intel vs <strong>$0.00021519</strong>/img AMD &mdash; <strong>77.5%</strong> lower.</li>
   </ul>
 </div>
+
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> Charts use geometric-mean normalization &mdash; 1.0x = &radic;(A&times;B).</p>
 
 <div class="chart-row">
   <div class="chart-box">
@@ -415,6 +441,44 @@
   </tbody>
 </table>
 
+<!-- ================== PLATFORM CONFIGURATIONS ================== -->
+<div class="section-hdr"><h2>Platform Configurations</h2></div>
+
+<h3 class="sub-title">Hardware &amp; OS Configuration</h3>
+<table>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th><th>Managed (AMD c7a)</th></tr></thead>
+  <tbody>
+    <tr><td>CPU Model</td><td>Intel Xeon Platinum 8488C</td><td>Intel Xeon @ 2.50 GHz</td><td>AMD EPYC 9R14</td></tr>
+    <tr><td>Architecture</td><td>x86_64 (Sapphire Rapids)</td><td>x86_64</td><td>x86_64 (Genoa)</td></tr>
+    <tr><td>ISA Extensions</td><td>AVX-512, VNNI, AMX</td><td>AVX-512 (varies)</td><td>AVX-512</td></tr>
+    <tr><td>Allocated vCPUs</td><td>4</td><td>2</td><td>4</td></tr>
+    <tr><td>Memory</td><td>8 GB (instance)</td><td>10,240 MB (Lambda)</td><td>8 GB (instance)</td></tr>
+    <tr><td>Operating System</td><td>Amazon Linux 2023</td><td>Amazon Linux 2 (Lambda)</td><td>Amazon Linux 2023</td></tr>
+    <tr><td>Kernel</td><td>6.1 (AL2023 default)</td><td>Lambda managed</td><td>6.1 (AL2023 default)</td></tr>
+    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td><td>3.12</td></tr>
+  </tbody>
+</table>
+
+<h3 class="sub-title">VM &amp; Lambda Configuration</h3>
+<table>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th><th>Managed (AMD c7a)</th></tr></thead>
+  <tbody>
+    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td><td>c7a.xlarge</td></tr>
+    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td><td>Managed (dedicated EC2)</td></tr>
+    <tr><td>Compute Pricing</td><td>$0.1785/hr + 15% fee</td><td>$0.0000000167/GB-sec</td><td>$0.1542/hr + 15% fee</td></tr>
+    <tr><td>Request Pricing</td><td>$0.20 per 1M requests</td><td>$0.20 per 1M requests</td><td>$0.20 per 1M requests</td></tr>
+    <tr><td>Lambda Memory</td><td>10,240 MB</td><td>10,240 MB</td><td>10,240 MB</td></tr>
+    <tr><td>Lambda Timeout</td><td>120 s</td><td>120 s</td><td>120 s</td></tr>
+    <tr><td>Ephemeral Storage</td><td>512 MB</td><td>512 MB</td><td>512 MB</td></tr>
+    <tr><td>Container Image</td><td colspan="3" style="text-align:center">Custom Docker (ECR) &mdash; ResNet-50 v1.5 INT8 via OpenVINO</td></tr>
+    <tr><td>Model Format</td><td colspan="3" style="text-align:center">OpenVINO IR (INT8 quantized)</td></tr>
+    <tr><td>Batch Size</td><td colspan="3" style="text-align:center">1 image per invocation</td></tr>
+    <tr><td>Images per Batch</td><td colspan="3" style="text-align:center">508 images &times; 5 iterations = 2,540 invocations per mode</td></tr>
+    <tr><td>Input Source</td><td colspan="3" style="text-align:center">S3 bucket (ImageNet validation subset, 224&times;224 JPEG)</td></tr>
+    <tr><td>Region</td><td colspan="3" style="text-align:center">us-east-1</td></tr>
+  </tbody>
+</table>
+
 </div>
 
 <footer>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; 2026-04-07 16:23:49 UTC</footer>
@@ -426,15 +490,11 @@ var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 var RED='#ED1C24',RED_BG='rgba(237,28,36,0.7)';
 
 /* ─── Reusable: 2-bar normalized chart ─── */
-/* lowerBetter: true = latency/cost (baseline=B, the higher value)
-   lowerBetter: false = throughput (baseline=B, the lower value) */
+/* Geometric-mean normalization: 1.0x = √(A×B), neither config is privileged */
 function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt) {
-  /* Determine baseline: for latency/cost the worse (higher) value = 1.0;
-     for throughput the worse (lower) value = 1.0.
-     B is always the "competitor" so normalize relative to B. */
-  var normA = valB !== 0 ? valA / valB : 0;
-  var normB = 1.0;
-  normA = +normA.toFixed(3);
+  var gm = Math.sqrt(valA * valB);
+  var normA = gm !== 0 ? +(valA / gm).toFixed(3) : 0;
+  var normB = gm !== 0 ? +(valB / gm).toFixed(3) : 0;
 
   /* Speedup string */
   var ratio, ratioStr;
@@ -446,11 +506,9 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt)
     ratioStr = ratio.toFixed(2) + 'x faster';
   }
 
-  /* Y-axis range: center around 1.0 with breathing room */
+  /* Y-axis range */
   var vals = [normA, normB];
-  var yMin = 0;
-  var yMax = Math.max.apply(null, vals) * 1.2;
-  /* If both are close to 1, widen the range so the difference is visible */
+  var yMax = Math.max.apply(null, vals) * 1.25;
   if (yMax < 1.5) yMax = 1.5;
 
   var plugin = {
@@ -461,7 +519,6 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt)
       meta.data.forEach(function(bar, i) {
         var raw = [valA, valB][i];
         var norm = chart.data.datasets[0].data[i];
-        /* Show actual value + normalized ratio */
         ctx.fillStyle = '#111';
         ctx.fillText(fmt(raw), bar.x, bar.y - 20);
         ctx.fillStyle = '#28A745';
@@ -491,11 +548,11 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt)
         legend: { display: false },
         tooltip: { callbacks: { label: function(c) { var raw = [valA,valB][c.dataIndex]; return fmt(raw) + ' (' + c.parsed.y.toFixed(2) + 'x)'; } } },
         subtitle: { display: true, text: ratioStr, font: { size: 13, weight: 'bold' }, color: '#28A745', padding: { bottom: 4 } },
-        annotation: { annotations: { base: { type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '1.0x baseline', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: { size: 9 } } } } }
+        annotation: { annotations: { base: { type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '1.0x', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: { size: 9 } } } } }
       },
       scales: {
         x: { grid: { display: false } },
-        y: { min: yMin, max: yMax, title: { display: true, text: 'Normalized (1.0x = ' + lblB + ')', font: { weight: 'bold', size: 11 } }, ticks: { callback: function(v) { return v.toFixed(1) + 'x'; } } }
+        y: { min: 0, max: yMax, title: { display: true, text: 'Normalized (1.0x = geometric mean)', font: { weight: 'bold', size: 11 } }, ticks: { callback: function(v) { return v.toFixed(1) + 'x'; } } }
       }
     },
     plugins: [plugin]
