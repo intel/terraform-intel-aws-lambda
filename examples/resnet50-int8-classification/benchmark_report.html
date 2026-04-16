@@ -173,6 +173,18 @@
   <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
 </div>
 
+<!-- Chart 4: Per-vCPU Normalized Comparison -->
+<div class="chart-card">
+  <h2>Per-Core Efficiency: vCPU-Normalized Latency</h2>
+  <div class="direction">&#9660; Lower is better &mdash; raw latency divided by allocated vCPU count (Managed: 4 vCPUs, Serverless: 2 vCPUs)</div>
+  <p style="font-size:0.82rem;color:var(--text-muted);margin:4px 0 12px 0;">
+    This chart isolates per-core throughput by normalizing for compute allocation.
+    Managed c7i.xlarge has 4 dedicated vCPUs; Standard Serverless Lambda is allocated 2 vCPUs.
+    Note: Lambda vCPUs are shared/ephemeral and include runtime overhead (model reload, cold-start infrastructure) that is not strictly a CPU efficiency factor.
+  </p>
+  <div class="chart-wrap"><canvas id="chartPerVcpu"></canvas></div>
+</div>
+
 <!-- Chart 5: Per-Image Total Time Distribution -->
 <div class="chart-card">
   <h2>Per-Image Total Processing Distribution</h2>
@@ -684,6 +696,72 @@ new Chart(document.getElementById('chartBreakdown'), {
       y: { stacked: true, beginAtZero: true, max: 100, title: { display: true, text: 'Share of total processing time (%)' }, ticks: { callback: v => v + '%' } }
     }
   }
+});
+
+// Chart 4: Per-vCPU normalized comparison (ms/vCPU)
+const vcpuSpeedups = standardNorm.map((v, i) => Number((v / managedNorm[i]).toFixed(2)));
+const vcpuLabelPlugin = {
+  id: 'vcpuLabels',
+  afterDatasetsDraw(chart) {
+    const ctx = chart.ctx;
+    const meta0 = chart.getDatasetMeta(0);
+    const meta1 = chart.getDatasetMeta(1);
+    ctx.save();
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1A1A1A';
+    meta1.data.forEach((bar, i) => {
+      const x = Math.max(bar.x, meta0.data[i].x) + 8;
+      const y = (meta0.data[i].y + bar.y) / 2;
+      ctx.fillText(vcpuSpeedups[i] + 'x', x, y);
+    });
+    ctx.restore();
+  }
+};
+new Chart(document.getElementById('chartPerVcpu'), {
+  type: 'bar',
+  data: {
+    labels: ["Inference (avg/iter)", "Inference (total)", "Preprocessing", "Model Load", "Download", "Upload", "Total"],
+    datasets: [
+      {
+        label: 'Managed (Intel c7i) — 4 vCPUs → ms/vCPU',
+        data: managedNorm,
+        backgroundColor: MANAGED_BG,
+        borderColor: MANAGED_COLOR,
+        borderWidth: 1
+      },
+      {
+        label: 'Standard (Serverless) — 2 vCPUs → ms/vCPU',
+        data: standardNorm,
+        backgroundColor: STANDARD_BG,
+        borderColor: STANDARD_COLOR,
+        borderWidth: 1
+      }
+    ]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive: true,
+    maintainAspectRatio: false,
+    layout: { padding: { right: 60 } },
+    plugins: {
+      legend: { position: 'top' },
+      tooltip: {
+        callbacks: {
+          afterBody: function(items) { return 'Per-core speedup: ' + vcpuSpeedups[items[0].dataIndex] + 'x'; },
+          label: ctx => ctx.dataset.label.split('—')[0].trim() + ': ' + ctx.parsed.x.toLocaleString() + ' ms/vCPU'
+        }
+      }
+    },
+    scales: {
+      x: {
+        beginAtZero: true,
+        title: { display: true, text: 'Latency per vCPU (ms/vCPU, lower is better) — per-core speedup shown at right' },
+        ticks: { callback: v => v.toLocaleString() }
+      }
+    }
+  },
+  plugins: [vcpuLabelPlugin]
 });
 
 // Chart 5: Distribution scatter with mean, 95% CI, p5/p95 overlays
