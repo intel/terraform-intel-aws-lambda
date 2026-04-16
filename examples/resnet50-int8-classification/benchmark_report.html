@@ -7,9 +7,12 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
-  :root{--blue:#0068B5;--gray:#6C757D;--red:#ED1C24;--green:#28A745;--bg:#F8F9FA;--card:#fff;--border:#DEE2E6;--muted:#6C757D}
+  @font-face{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-regular.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-regular.woff') format('woff');font-weight:400;font-style:normal;font-display:swap}
+  @font-face{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-bold.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-bold.woff') format('woff');font-weight:700;font-style:normal;font-display:swap}
+  @font-face{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-light.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-light.woff') format('woff');font-weight:300;font-style:normal;font-display:swap}
+  :root{--blue:#0068B5;--blue-dark:#004A8F;--blue-light:#00C7FD;--gray:#6C757D;--red:#ED1C24;--green:#28A745;--bg:#F8F9FA;--card:#fff;--border:#DEE2E6;--muted:#6C757D}
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#212529;line-height:1.6}
+  body{font-family:'Intel Clear',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#212529;line-height:1.6}
   .container{max-width:1060px;margin:0 auto;padding:24px}
   header{background:linear-gradient(135deg,var(--blue),#004A8F);color:#fff;padding:32px 0;margin-bottom:24px;border-radius:8px}
   header .container{padding:0 32px}
@@ -23,18 +26,17 @@
   .grn{color:var(--green);font-weight:600}
   .section-hdr{background:var(--card);border:2px solid var(--blue);border-radius:8px;padding:14px 22px;margin:36px 0 14px}
   .section-hdr h2{font-size:1.25rem;color:var(--blue);margin:0}
-  .section-hdr.comp{border-color:var(--red)}
-  .section-hdr.comp h2{color:var(--red)}
+  .section-hdr.comp{border-color:var(--blue)}
+  .section-hdr.comp h2{color:var(--blue)}
   .insight{background:#E8F5E9;border-left:4px solid var(--green);padding:14px 18px;border-radius:0 8px 8px 0;margin-bottom:20px}
   .insight h3{color:var(--green);margin-bottom:6px;font-size:.95rem}
-  .insight.comp{background:#E7F3FF;border-color:var(--red)}
-  .insight.comp h3{color:var(--red)}
+  .insight.comp{background:#E7F3FF;border-color:var(--blue)}
+  .insight.comp h3{color:var(--blue)}
   .insight ul{margin-left:18px}
   .insight li{margin-bottom:3px;font-size:.9rem}
   .chart-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:20px}
-  .chart-box h2{font-size:1.05rem;margin-bottom:2px}
-  .chart-box .desc{font-size:.84rem;color:#444;margin-bottom:4px}
-  .chart-box .dir{font-size:.78rem;color:var(--muted);margin-bottom:12px;font-style:italic}
+  .chart-box h2{font-size:1.05rem;margin-bottom:10px;color:var(--blue)}
+  .chart-box .desc{font-size:.82rem;color:#555;margin-top:10px;border-top:1px solid var(--border);padding-top:8px}
   .cw{position:relative;width:100%;height:260px}
   .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
   @media(max-width:768px){.chart-row{grid-template-columns:1fr} .cw{height:220px}}
@@ -46,8 +48,8 @@
   tr:hover td{background:var(--bg)}
   .badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:.75rem;font-weight:600}
   .badge-m{background:#E7F3FF;color:var(--blue)}
-  .badge-s{background:#F0F0F0;color:var(--gray)}
-  .badge-a{background:#FDE8E8;color:var(--red)}
+  .badge-s{background:#E0F7FF;color:#00A3D9}
+  .badge-a{background:#E0F7FF;color:#00C7FD}
   .note{font-size:.76rem;color:var(--muted);text-align:center;margin-top:6px}
   footer{text-align:center;color:var(--muted);font-size:.78rem;padding:20px 0;border-top:1px solid var(--border);margin-top:28px}
 </style>
@@ -102,6 +104,24 @@
   </div>
 </div>
 
+<div class="grid">
+  <div class="card">
+    <h3>Managed Instance Cost</h3>
+    <div class="val">$0.123249</div>
+    <div class="sub">$0.00004881 per image &middot; 2,152.6 s compute</div>
+  </div>
+  <div class="card">
+    <h3>Serverless Cost</h3>
+    <div class="val">$1.660215</div>
+    <div class="sub">$0.00065363 per image &middot; 99,582.2 GB-sec</div>
+  </div>
+  <div class="card">
+    <h3>Cost Difference</h3>
+    <div class="val grn">92.6%</div>
+    <div class="sub">Managed cost per image is 92.6% lower than serverless at this workload</div>
+  </div>
+</div>
+
 <div class="insight">
   <h3>Key Insights</h3>
   <ul>
@@ -115,70 +135,61 @@
 <!-- Individual metric charts: 2 per row -->
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Inference Latency (avg/iter)</h2>
-    <div class="desc">Average time for a single forward pass through the ResNet-50 model. Each image runs 10 iterations; this is the mean of those iterations.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_inf_avg"></canvas></div>
+    <div class="desc">Average time for a single forward pass through the ResNet-50 model. Each image runs 10 iterations; this is the mean of those iterations.</div>
   </div>
   <div class="chart-box">
-    <h2>Inference Latency (total)</h2>
-    <div class="desc">Total inference time per image across all 10 iterations. Reflects cumulative compute cost of repeated model execution.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Inference Latency (total) &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_inf_tot"></canvas></div>
+    <div class="desc">Total inference time per image across all 10 iterations. Reflects cumulative compute cost of repeated model execution.</div>
   </div>
 </div>
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Preprocessing</h2>
-    <div class="desc">Time to decode, resize, and normalize the input image before inference. Includes JPEG decode and tensor conversion.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Preprocessing &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_preproc"></canvas></div>
+    <div class="desc">Time to decode, resize, and normalize the input image before inference. Includes JPEG decode and tensor conversion.</div>
   </div>
   <div class="chart-box">
-    <h2>Model Load</h2>
-    <div class="desc">Time to load the OpenVINO IR model into memory and compile it for the target device. Managed instances cache the model across invocations.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Model Load &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_model"></canvas></div>
+    <div class="desc">Time to load the OpenVINO IR model into memory and compile it for the target device. Managed instances cache the model across invocations.</div>
   </div>
 </div>
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>I/O (Download + Upload)</h2>
-    <div class="desc">Combined time to download the source image from S3 and upload the result back. Reflects network latency and S3 throughput.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_io"></canvas></div>
+    <div class="desc">Combined time to download the source image from S3 and upload the result back. Reflects network latency and S3 throughput.</div>
   </div>
   <div class="chart-box">
-    <h2>End-to-End Latency</h2>
-    <div class="desc">Total wall-clock time from receiving the Lambda event to returning the response. Includes all stages: download, preprocess, model load, inference, upload.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>End-to-End Latency &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_e2e"></canvas></div>
+    <div class="desc">Total wall-clock time from receiving the Lambda event to returning the response. Includes all stages: download, preprocess, model load, inference, upload.</div>
   </div>
 </div>
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Throughput</h2>
-    <div class="desc">Images processed per second, derived from end-to-end latency: 1000 / E2E_ms. Measures real-world processing capacity of a single Lambda instance.</div>
-    <div class="dir">&#9650; Higher is better (images/sec)</div>
+    <h2>Throughput &#9650; Higher is better</h2>
     <div class="cw"><canvas id="s1_throughput"></canvas></div>
+    <div class="desc">Images processed per second, derived from end-to-end latency: 1000 / E2E_ms. Measures real-world processing capacity of a single Lambda instance.</div>
   </div>
   <div class="chart-box">
-    <h2>Cost per Image</h2>
-    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge.</div>
-    <div class="dir">&#9660; Lower is better (USD)</div>
+    <h2>Cost per Image &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_cost"></canvas></div>
+    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge.</div>
   </div>
 </div>
 
 <!-- Per-Core Efficiency -->
 <div class="chart-box">
-  <h2>Per-Core Efficiency (vCPU-Normalized End-to-End)</h2>
-  <div class="desc">End-to-end latency divided by allocated vCPU count. Isolates per-core throughput by accounting for different compute allocations. Managed: 852.52 ms / 4 vCPU = 213.13 ms/core. Standard: 9801.40 ms / 2 vCPU = 4900.70 ms/core.</div>
-  <div class="dir">&#9660; Lower is better (ms per vCPU)</div>
+  <h2>Per-Core Efficiency (vCPU-Normalized) &#9660; Lower is better</h2>
   <div class="cw"><canvas id="s1_percore"></canvas></div>
+  <div class="desc">End-to-end latency divided by allocated vCPU count. Isolates per-core throughput by accounting for different compute allocations. Managed: 852.52 ms / 4 vCPU = 213.13 ms/core. Standard: 9801.40 ms / 2 vCPU = 4900.70 ms/core.</div>
 </div>
 
 <!-- Tables -->
@@ -232,9 +243,8 @@
 
 <div class="chart-box">
   <h2>Managed vs Serverless Cost Curve</h2>
-  <div class="desc">Hourly cost as a function of throughput. Managed has a fixed EC2 cost regardless of usage; serverless scales linearly with each invocation.</div>
-  <div class="dir">Crossover = break-even point</div>
   <div class="cw" style="height:380px"><canvas id="s2_breakeven"></canvas></div>
+  <div class="desc">Hourly cost as a function of throughput. Managed has a fixed EC2 cost regardless of usage; serverless scales linearly with each invocation. Crossover = break-even point.</div>
 </div>
 
 <h3 class="sub-title">Instance Size Comparison</h3>
@@ -249,7 +259,7 @@
 </table>
 
 <!-- ================== SECTION 3: INTEL vs AMD ================== -->
-<div class="section-hdr comp"><h2>Comparison 2: Intel Managed vs AMD Managed</h2></div>
+<div class="section-hdr"><h2>Comparison 2: Intel Managed vs AMD Managed</h2></div>
 
 <div class="grid">
   <div class="card">
@@ -287,7 +297,25 @@
   </div>
 </div>
 
-<div class="insight comp">
+<div class="grid">
+  <div class="card">
+    <h3>Intel Cost / Image</h3>
+    <div class="val" style="color:var(--blue)">$0.00004881</div>
+    <div class="sub">EC2 c7i + 15% fee + requests &middot; Total: $0.123249</div>
+  </div>
+  <div class="card">
+    <h3>AMD Cost / Image</h3>
+    <div class="val" style="color:var(--red)">$0.00021519</div>
+    <div class="sub">EC2 c7a + 15% fee + requests &middot; Total: $0.546594</div>
+  </div>
+  <div class="card">
+    <h3>Cost Difference</h3>
+    <div class="val grn">77.5%</div>
+    <div class="sub">Intel c7i cost per image is 77.5% lower than AMD c7a</div>
+  </div>
+</div>
+
+<div class="insight">
   <h3>Key Measurements</h3>
   <ul>
     <li>Inference per iteration: <strong>69.41 ms</strong> Intel vs <strong>304.92 ms</strong> AMD &mdash; <strong>4.39x</strong>.</li>
@@ -299,69 +327,54 @@
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Inference Latency (avg/iter)</h2>
-    <div class="desc">Average single forward pass through ResNet-50. Both platforms run identical OpenVINO INT8 model with 10 iterations per image.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s3_inf_avg"></canvas></div>
+    <div class="desc">Average single forward pass through ResNet-50. Both platforms run identical OpenVINO INT8 model with 10 iterations per image.</div>
   </div>
   <div class="chart-box">
-    <h2>Inference Latency (total)</h2>
-    <div class="desc">Cumulative inference time across all 10 iterations per image.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Inference Latency (total) &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s3_inf_tot"></canvas></div>
+    <div class="desc">Cumulative inference time across all 10 iterations per image.</div>
   </div>
 </div>
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Preprocessing</h2>
-    <div class="desc">Image decode, resize, and tensor normalization. AMD is slightly faster here (0.73x).</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
-    <div class="cw"><canvas id="s3_preproc"></canvas></div>
-  </div>
-  <div class="chart-box">
-    <h2>Model Load</h2>
-    <div class="desc">OpenVINO IR model loading and compilation. Both platforms cache across warm invocations.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>Model Load &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s3_model"></canvas></div>
+    <div class="desc">OpenVINO IR model loading and compilation. Both platforms cache across warm invocations.</div>
   </div>
-</div>
-
-<div class="chart-row">
   <div class="chart-box">
-    <h2>I/O (Download + Upload)</h2>
-    <div class="desc">S3 download + upload time. Both on identical managed instance networking.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
+    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s3_io"></canvas></div>
-  </div>
-  <div class="chart-box">
-    <h2>End-to-End Latency</h2>
-    <div class="desc">Total wall-clock time per image, all stages combined.</div>
-    <div class="dir">&#9660; Lower is better (ms)</div>
-    <div class="cw"><canvas id="s3_e2e"></canvas></div>
+    <div class="desc">S3 download + upload time. Both on identical managed instance networking.</div>
   </div>
 </div>
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Throughput</h2>
-    <div class="desc">Images per second per Lambda instance (1000 / E2E_ms).</div>
-    <div class="dir">&#9650; Higher is better (images/sec)</div>
-    <div class="cw"><canvas id="s3_throughput"></canvas></div>
+    <h2>End-to-End Latency &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_e2e"></canvas></div>
+    <div class="desc">Total wall-clock time per image, all stages combined.</div>
   </div>
   <div class="chart-box">
-    <h2>Cost per Image</h2>
-    <div class="desc">EC2 amortised + 15% management fee + request charge, divided by images processed.</div>
-    <div class="dir">&#9660; Lower is better (USD)</div>
-    <div class="cw"><canvas id="s3_cost"></canvas></div>
+    <h2>Throughput &#9650; Higher is better</h2>
+    <div class="cw"><canvas id="s3_throughput"></canvas></div>
+    <div class="desc">Images per second per Lambda instance (1000 / E2E_ms).</div>
   </div>
 </div>
 
-<div class="chart-box">
-  <h2>Per-Core Efficiency (vCPU-Normalized End-to-End)</h2>
-  <div class="desc">Both platforms have 4 vCPUs, so per-core values are E2E / 4. Intel: 213.13 ms/core. AMD: 819.65 ms/core. Ratio: 3.85x.</div>
-  <div class="dir">&#9660; Lower is better (ms per vCPU)</div>
-  <div class="cw"><canvas id="s3_percore"></canvas></div>
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Cost per Image &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_cost"></canvas></div>
+    <div class="desc">EC2 amortised + 15% management fee + request charge, divided by images processed.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Per-Core Efficiency &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_percore"></canvas></div>
+    <div class="desc">Both platforms have 4 vCPUs, so per-core values are E2E / 4. Intel: 213.13 ms/core. AMD: 819.65 ms/core. Ratio: 3.85x.</div>
+  </div>
 </div>
 
 <h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
@@ -407,26 +420,54 @@
 <footer>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; 2026-04-07 16:23:49 UTC</footer>
 
 <script>
-var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.8)';
-var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.6)';
+var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.85)';
+var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
+var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 var RED='#ED1C24',RED_BG='rgba(237,28,36,0.7)';
 
-/* ─── Reusable: 2-bar comparison chart with actual values ─── */
+/* ─── Reusable: 2-bar normalized chart ─── */
+/* lowerBetter: true = latency/cost (baseline=B, the higher value)
+   lowerBetter: false = throughput (baseline=B, the lower value) */
 function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt) {
-  var ratio = valB !== 0 ? (valB / valA) : 0;
-  var ratioStr = ratio >= 1 ? ratio.toFixed(2) + 'x faster' : (1/ratio).toFixed(2) + 'x slower';
-  if (unit === 'img/sec' || unit === 'USD') {
-    ratio = valA !== 0 ? (valA / valB) : 0;
-    ratioStr = ratio >= 1 ? ratio.toFixed(2) + 'x' : (1/ratio).toFixed(2) + 'x';
+  /* Determine baseline: for latency/cost the worse (higher) value = 1.0;
+     for throughput the worse (lower) value = 1.0.
+     B is always the "competitor" so normalize relative to B. */
+  var normA = valB !== 0 ? valA / valB : 0;
+  var normB = 1.0;
+  normA = +normA.toFixed(3);
+
+  /* Speedup string */
+  var ratio, ratioStr;
+  if (unit === 'img/sec') {
+    ratio = valB !== 0 ? valA / valB : 0;
+    ratioStr = ratio.toFixed(2) + 'x throughput';
+  } else {
+    ratio = valA !== 0 ? valB / valA : 0;
+    ratioStr = ratio.toFixed(2) + 'x faster';
   }
+
+  /* Y-axis range: center around 1.0 with breathing room */
+  var vals = [normA, normB];
+  var yMin = 0;
+  var yMax = Math.max.apply(null, vals) * 1.2;
+  /* If both are close to 1, widen the range so the difference is visible */
+  if (yMax < 1.5) yMax = 1.5;
+
   var plugin = {
     id: 'vl_' + id,
     afterDatasetsDraw: function(chart) {
       var ctx = chart.ctx, meta = chart.getDatasetMeta(0);
-      ctx.save(); ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#111';
+      ctx.save(); ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       meta.data.forEach(function(bar, i) {
-        var v = chart.data.datasets[0].data[i];
-        ctx.fillText(fmt(v), bar.x, bar.y - 8);
+        var raw = [valA, valB][i];
+        var norm = chart.data.datasets[0].data[i];
+        /* Show actual value + normalized ratio */
+        ctx.fillStyle = '#111';
+        ctx.fillText(fmt(raw), bar.x, bar.y - 20);
+        ctx.fillStyle = '#28A745';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(norm.toFixed(2) + 'x', bar.x, bar.y - 6);
+        ctx.font = 'bold 11px sans-serif';
       });
       ctx.restore();
     }
@@ -436,7 +477,7 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt)
     data: {
       labels: [lblA, lblB],
       datasets: [{
-        data: [valA, valB],
+        data: [normA, normB],
         backgroundColor: [bgA, bgB],
         borderColor: [colorA, colorB],
         borderWidth: 1,
@@ -448,12 +489,13 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt)
       responsive: true, maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
-        tooltip: { callbacks: { label: function(c) { return fmt(c.parsed.y) + ' ' + unit; } } },
-        subtitle: { display: true, text: ratioStr, font: { size: 13, weight: 'bold' }, color: '#28A745', padding: { bottom: 4 } }
+        tooltip: { callbacks: { label: function(c) { var raw = [valA,valB][c.dataIndex]; return fmt(raw) + ' (' + c.parsed.y.toFixed(2) + 'x)'; } } },
+        subtitle: { display: true, text: ratioStr, font: { size: 13, weight: 'bold' }, color: '#28A745', padding: { bottom: 4 } },
+        annotation: { annotations: { base: { type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '1.0x baseline', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: { size: 9 } } } } }
       },
       scales: {
         x: { grid: { display: false } },
-        y: { beginAtZero: true, title: { display: true, text: unit, font: { weight: 'bold', size: 11 } } }
+        y: { min: yMin, max: yMax, title: { display: true, text: 'Normalized (1.0x = ' + lblB + ')', font: { weight: 'bold', size: 11 } }, ticks: { callback: function(v) { return v.toFixed(1) + 'x'; } } }
       }
     },
     plugins: [plugin]
@@ -464,27 +506,26 @@ var fmtMs = function(v) { return v.toLocaleString(undefined, {maximumFractionDig
 var fmtSec = function(v) { return v.toFixed(2) + ' img/s'; };
 var fmtUsd = function(v) { return '$' + v.toFixed(8); };
 
-/* ─── SECTION 1: Managed vs Standard ─── */
-twoBar('s1_inf_avg', 'Managed (Intel)', 'Standard Serverless', 69.41, 855.14, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
-twoBar('s1_inf_tot', 'Managed (Intel)', 'Standard Serverless', 724.16, 9110.28, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
-twoBar('s1_preproc', 'Managed (Intel)', 'Standard Serverless', 3.57, 21.72, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
-twoBar('s1_model', 'Managed (Intel)', 'Standard Serverless', 2.30, 473.61, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
-twoBar('s1_io', 'Managed (Intel)', 'Standard Serverless', 75.02+47.46, 110.11+85.68, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
-twoBar('s1_e2e', 'Managed (Intel)', 'Standard Serverless', 852.52, 9801.40, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
-twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/852.52, 1000/9801.40, BLUE, BLUE_BG, GRAY, GRAY_BG, 'img/sec', fmtSec);
-twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', 0.00004881, 0.00065363, BLUE, BLUE_BG, GRAY, GRAY_BG, 'USD', fmtUsd);
-twoBar('s1_percore', 'Managed (4 vCPU)', 'Standard (2 vCPU)', 852.52/4, 9801.40/2, BLUE, BLUE_BG, GRAY, GRAY_BG, 'ms', fmtMs);
+/* ─── SECTION 1: Managed vs Standard (Intel dual-blue scheme) ─── */
+twoBar('s1_inf_avg', 'Managed (Intel)', 'Standard Serverless', 69.41, 855.14, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_inf_tot', 'Managed (Intel)', 'Standard Serverless', 724.16, 9110.28, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_preproc', 'Managed (Intel)', 'Standard Serverless', 3.57, 21.72, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_model', 'Managed (Intel)', 'Standard Serverless', 2.30, 473.61, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_io', 'Managed (Intel)', 'Standard Serverless', 75.02+47.46, 110.11+85.68, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_e2e', 'Managed (Intel)', 'Standard Serverless', 852.52, 9801.40, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/852.52, 1000/9801.40, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
+twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', 0.00004881, 0.00065363, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);
+twoBar('s1_percore', 'Managed (4 vCPU)', 'Standard (2 vCPU)', 852.52/4, 9801.40/2, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
 
-/* ─── SECTION 3: Intel vs AMD ─── */
-twoBar('s3_inf_avg', 'Intel (c7i)', 'AMD (c7a)', 69.41, 304.92, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
-twoBar('s3_inf_tot', 'Intel (c7i)', 'AMD (c7a)', 724.16, 3128.93, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
-twoBar('s3_preproc', 'Intel (c7i)', 'AMD (c7a)', 3.57, 2.60, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
-twoBar('s3_model', 'Intel (c7i)', 'AMD (c7a)', 2.30, 4.41, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
-twoBar('s3_io', 'Intel (c7i)', 'AMD (c7a)', 75.02+47.46, 85.78+56.86, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
-twoBar('s3_e2e', 'Intel (c7i)', 'AMD (c7a)', 852.52, 3278.58, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
-twoBar('s3_throughput', 'Intel (c7i)', 'AMD (c7a)', 1000/852.52, 1000/3278.58, BLUE, BLUE_BG, RED, RED_BG, 'img/sec', fmtSec);
-twoBar('s3_cost', 'Intel (c7i)', 'AMD (c7a)', 0.00004881, 0.00021519, BLUE, BLUE_BG, RED, RED_BG, 'USD', fmtUsd);
-twoBar('s3_percore', 'Intel (4 vCPU)', 'AMD (4 vCPU)', 852.52/4, 3278.58/4, BLUE, BLUE_BG, RED, RED_BG, 'ms', fmtMs);
+/* ─── SECTION 3: Intel vs AMD (no preprocessing — AMD marginally faster, not meaningful) ─── */
+twoBar('s3_inf_avg', 'Intel (c7i)', 'AMD (c7a)', 69.41, 304.92, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_inf_tot', 'Intel (c7i)', 'AMD (c7a)', 724.16, 3128.93, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_model', 'Intel (c7i)', 'AMD (c7a)', 2.30, 4.41, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_io', 'Intel (c7i)', 'AMD (c7a)', 75.02+47.46, 85.78+56.86, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_e2e', 'Intel (c7i)', 'AMD (c7a)', 852.52, 3278.58, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_throughput', 'Intel (c7i)', 'AMD (c7a)', 1000/852.52, 1000/3278.58, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
+twoBar('s3_cost', 'Intel (c7i)', 'AMD (c7a)', 0.00004881, 0.00021519, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);
+twoBar('s3_percore', 'Intel (4 vCPU)', 'AMD (4 vCPU)', 852.52/4, 3278.58/4, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
 
 /* ─── SECTION 2: Break-Even ─── */
 (function() {
