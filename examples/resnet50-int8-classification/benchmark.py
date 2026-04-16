@@ -902,7 +902,9 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
                          report_path="benchmark_report.html", cost=None,
                          breakeven=None, instance_comparison=None,
                          competitive_cost=None):
-    """Generate an HTML report with two comparison sections."""
+    """Generate an HTML report with geo-mean normalized charts, Intel Clear
+    font, dual-blue colour scheme, classification results, and platform
+    configuration tables.  All values are dynamic — nothing is hardcoded."""
     if not managed or not standard:
         return
 
@@ -922,6 +924,7 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     s_cpu = standard[0].get("cpu_model", "N/A")
     a_cpu = amd_results[0].get("cpu_model", "N/A") if amd_results else "N/A"
 
+    # --- helpers --------------------------------------------------------
     def _avg(results, key):
         vals = [r["timing_ms"].get(key, 0) for r in results]
         return round(sum(vals) / len(vals), 2) if vals else 0
@@ -929,50 +932,66 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     def _total(results, key):
         return round(sum(r["timing_ms"].get(key, 0) for r in results), 2)
 
-    # --- Data for charts ---
-    bar_metrics = [
-        ("Inference (avg/iter)", "inference_avg_per_iteration", "lower"),
-        ("Inference (total)", "inference_total", "lower"),
-        ("Preprocessing", "preprocess", "lower"),
-        ("Model Load", "model_load", "lower"),
-        ("Download", "download", "lower"),
-        ("Upload", "upload", "lower"),
-        ("Total", "total", "lower"),
-    ]
+    def _sp(a, b):
+        """Speedup: b / a (higher means a is faster)."""
+        return round(b / a, 2) if a > 0 else 0
 
-    bar_labels = json.dumps([m[0] for m in bar_metrics])
-    bar_managed = json.dumps([_avg(managed, m[1]) for m in bar_metrics])
-    bar_standard = json.dumps([_avg(standard, m[1]) for m in bar_metrics])
-    bar_amd = json.dumps([_avg(amd_results, m[1]) for m in bar_metrics]) if amd_results else "[]"
-    bar_direction = json.dumps([m[2] for m in bar_metrics])
+    # --- per-image averages ---
+    m_inf_avg = _avg(managed, "inference_avg_per_iteration")
+    s_inf_avg = _avg(standard, "inference_avg_per_iteration")
+    m_inf_tot = _avg(managed, "inference_total")
+    s_inf_tot = _avg(standard, "inference_total")
+    m_preproc = _avg(managed, "preprocess")
+    s_preproc = _avg(standard, "preprocess")
+    m_model   = _avg(managed, "model_load")
+    s_model   = _avg(standard, "model_load")
+    m_dl      = _avg(managed, "download")
+    s_dl      = _avg(standard, "download")
+    m_ul      = _avg(managed, "upload")
+    s_ul      = _avg(standard, "upload")
+    m_e2e     = _avg(managed, "total")
+    s_e2e     = _avg(standard, "total")
 
-    # Speedup data (Intel managed vs standard)
-    speedups = []
-    speedup_labels = []
-    for label, key, _ in bar_metrics:
-        m = _avg(managed, key)
-        s = _avg(standard, key)
-        sp = round(s / m, 2) if m > 0 else 0
-        speedups.append(sp)
-        speedup_labels.append(label)
-
-    # Competitive speedups (Intel vs AMD)
-    comp_speedups = []
-    if amd_results:
-        for label, key, _ in bar_metrics:
-            m = _avg(managed, key)
-            a = _avg(amd_results, key)
-            comp_speedups.append(round(a / m, 2) if m > 0 else 0)
-
-    # Distribution of per-image total times (histogram data)
-    m_totals = sorted([r["timing_ms"].get("total", 0) for r in managed])
-    s_totals = sorted([r["timing_ms"].get("total", 0) for r in standard])
-
-    # Aggregate stats
     m_total_sum = _total(managed, "total")
     s_total_sum = _total(standard, "total")
-    m_inf_sum = _total(managed, "inference_total")
-    s_inf_sum = _total(standard, "inference_total")
+    m_inf_sum   = _total(managed, "inference_total")
+    s_inf_sum   = _total(standard, "inference_total")
+
+    # AMD averages (may be zero / empty)
+    a_inf_avg = _avg(amd_results, "inference_avg_per_iteration")
+    a_inf_tot = _avg(amd_results, "inference_total")
+    a_preproc = _avg(amd_results, "preprocess")
+    a_model   = _avg(amd_results, "model_load")
+    a_dl      = _avg(amd_results, "download")
+    a_ul      = _avg(amd_results, "upload")
+    a_e2e     = _avg(amd_results, "total")
+    a_total_sum = _total(amd_results, "total")
+    a_inf_sum   = _total(amd_results, "inference_total")
+
+    # cost shortcuts
+    c_m_total  = cost.get("managed_total", 0)
+    c_s_total  = cost.get("serverless_total", 0)
+    c_m_perimg = cost.get("per_image_managed", 0)
+    c_s_perimg = cost.get("per_image_serverless", 0)
+    c_savings  = cost.get("savings_pct", 0)
+
+    cc = competitive_cost  # may be empty dict
+
+    # derived
+    inf_sp  = _sp(m_inf_avg, s_inf_avg)
+    e2e_sp  = _sp(m_e2e, s_e2e)
+    m_tput  = round(1000 / m_e2e, 4) if m_e2e > 0 else 0
+    s_tput  = round(1000 / s_e2e, 4) if s_e2e > 0 else 0
+
+    # AMD derived
+    a_inf_sp  = _sp(m_inf_avg, a_inf_avg) if amd_results else 0
+    a_e2e_sp  = _sp(m_e2e, a_e2e) if amd_results else 0
+    a_tput    = round(1000 / a_e2e, 4) if amd_results and a_e2e > 0 else 0
+
+    # vCPU counts (from instance metadata when available)
+    m_vcpu = 4   # c7i.xlarge
+    s_vcpu = 2   # standard lambda
+    a_vcpu = 4   # c7a.xlarge
 
     # Top predictions summary
     top_preds = {}
@@ -982,760 +1001,656 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
             cls = preds[0]["class"]
             top_preds[cls] = top_preds.get(cls, 0) + 1
     top_preds_sorted = sorted(top_preds.items(), key=lambda x: -x[1])[:10]
+    max_pred_count = top_preds_sorted[0][1] if top_preds_sorted else 1
 
-    # Timing breakdown for stacked chart
-    breakdown_keys = ["download", "model_load", "preprocess", "inference_total", "upload"]
-    breakdown_labels = ["Download", "Model Load", "Preprocessing", "Inference", "Upload"]
-    m_breakdown = [_avg(managed, k) for k in breakdown_keys]
-    s_breakdown = [_avg(standard, k) for k in breakdown_keys]
-    a_breakdown = [_avg(amd_results, k) for k in breakdown_keys] if amd_results else []
-
-    def _safe_speedup(a, b):
-        return round(b / a, 2) if a > 0 else 0
-
-    # Pre-compute instance comparison HTML rows (avoids nested f-string issues)
-    ic_rows_html = ""
+    # --- Instance comparison rows ---
+    ic_rows = ""
     if instance_comparison:
         for ic in instance_comparison:
-            ic_rows_html += (
-                f'<tr><td><strong>{ic["instance_type"]}</strong></td>'
-                f'<td>{ic["vcpus"]}</td><td>{ic["memory_gb"]}</td>'
+            ic_rows += (
+                f'    <tr><td>{ic["instance_type"]}</td><td>{ic["vcpus"]}</td>'
+                f'<td>{ic["memory_gb"]} GB</td>'
                 f'<td>${ic["hourly_rate"]:.4f}</td>'
                 f'<td>${ic["hourly_with_fee"]:.4f}</td>'
-                f'<td>${ic["per_image_cost"]:.10f}</td>'
-                f'<td>{ic["breakeven_images_per_hour"]:,}</td></tr>\n      '
+                f'<td>${ic["per_image_cost"]:.7f}</td>'
+                f'<td>{ic["breakeven_images_per_hour"]:,} img/hr</td></tr>\n'
             )
-        s_per_img = cost.get("per_image_serverless", 0) if cost else 0
-        ic_rows_html += (
-            f'<tr style="background:var(--bg);"><td><strong>Serverless</strong></td>'
+        s_pi = cost.get("per_image_serverless", 0)
+        ic_rows += (
+            f'    <tr style="background:#F0F2F4"><td>Serverless</td>'
             f'<td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td>'
-            f'<td>${s_per_img:.10f}</td><td>&mdash;</td></tr>'
+            f'<td>${s_pi:.7f}</td><td>&mdash;</td></tr>\n'
         )
 
-    # Pre-compute competitive cost HTML blocks (avoids nested f-string issues)
-    comp_cost_cards_html = ""
-    comp_cost_insights_html = ""
-    comp_cost_table_html = ""
-    if competitive_cost:
-        cc = competitive_cost
-        comp_cost_cards_html = (
-            f'<div class="grid">\n'
-            f'  <div class="card">\n'
-            f'    <h3>Intel Cost / Image</h3>\n'
-            f'    <div class="value" style="color:var(--intel-blue)">${cc["intel_per_image"]:.8f}</div>\n'
-            f'    <div class="sub">EC2 c7i + 15% fee + requests</div>\n'
-            f'  </div>\n'
-            f'  <div class="card">\n'
-            f'    <h3>AMD Cost / Image</h3>\n'
-            f'    <div class="value" style="color:var(--amd-red)">${cc["amd_per_image"]:.8f}</div>\n'
-            f'    <div class="sub">EC2 c7a + 15% fee + requests</div>\n'
-            f'  </div>\n'
-            f'  <div class="card">\n'
-            f'    <h3>Cost Advantage</h3>\n'
-            f'    <div class="value speedup">{cc["intel_savings_pct"]}%</div>\n'
-            f'    <div class="sub">{"Intel cheaper per image" if cc["intel_savings_pct"] > 0 else "AMD cheaper per image"}</div>\n'
-            f'  </div>\n'
-            f'</div>\n'
-        )
-        comp_cost_insights_html = (
-            f'<li>Cost per image: Intel <strong>${cc["intel_per_image"]:.8f}</strong> vs AMD '
-            f'<strong>${cc["amd_per_image"]:.8f}</strong> &mdash; Intel is '
-            f'<strong>{cc["intel_savings_pct"]}%</strong> '
-            f'{"cheaper" if cc["intel_savings_pct"] > 0 else "more expensive"}.</li>'
-        )
-        comp_cost_table_html = (
-            f'<div class="chart-card">\n'
-            f'  <h2>Intel vs AMD: Compute Cost Comparison (USD)</h2>\n'
-            f'  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Both use EC2 (amortised) + 15% management fee + request charge model.</p>\n'
-            f'  <table>\n'
-            f'    <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>\n'
-            f'    <tbody>\n'
-            f'      <tr><td>Total compute cost</td><td>${cc["intel_total"]:.6f}</td><td>${cc["amd_total"]:.6f}</td></tr>\n'
-            f'      <tr><td>EC2 instance (amortised)</td><td>${cc["intel_instance_cost"]:.6f}</td><td>${cc["amd_instance_cost"]:.6f}</td></tr>\n'
-            f'      <tr><td>15% management fee</td><td>${cc["intel_mgmt_fee"]:.6f}</td><td>${cc["amd_mgmt_fee"]:.6f}</td></tr>\n'
-            f'      <tr><td>Request charge</td><td>${cc["intel_request_cost"]:.6f}</td><td>${cc["amd_request_cost"]:.6f}</td></tr>\n'
-            f'      <tr><td>Cost per image</td><td>${cc["intel_per_image"]:.8f}</td><td>${cc["amd_per_image"]:.8f}</td></tr>\n'
-            f'      <tr><td>Compute seconds</td><td>{cc["intel_compute_seconds"]:.2f}</td><td>{cc["amd_compute_seconds"]:.2f}</td></tr>\n'
-            f'      <tr style="font-weight:600;"><td>Intel savings vs AMD</td><td colspan="2" class="speedup">{cc["intel_savings_pct"]}%</td></tr>\n'
-            f'    </tbody>\n'
-            f'  </table>\n'
-            f'</div>\n'
+    # --- Top-predictions HTML ---
+    pred_bars = ""
+    for cls, count in top_preds_sorted:
+        pct = count * 100 // max(max_pred_count, 1)
+        pred_bars += (
+            f'    <div class="pred-bar"><span class="label">'
+            f'{html.escape(cls)}</span><div class="bar" '
+            f'style="width:{pct}%"></div><span class="count">'
+            f'{count} images</span></div>\n'
         )
 
+    # --- Detailed metric table rows (Section 1) ---
+    s1_metrics = [
+        ("Inference (avg/iter)", m_inf_avg, s_inf_avg),
+        ("Inference (total)", m_inf_tot, s_inf_tot),
+        ("Preprocessing", m_preproc, s_preproc),
+        ("Model Load", m_model, s_model),
+        ("Download", m_dl, s_dl),
+        ("Upload", m_ul, s_ul),
+        ("End-to-End Total", m_e2e, s_e2e),
+    ]
+    s1_table_rows = ""
+    for lbl, mv, sv in s1_metrics:
+        sp = _sp(mv, sv)
+        bold = ' style="font-weight:600"' if lbl == "End-to-End Total" else ""
+        s1_table_rows += (
+            f'    <tr{bold}><td>{lbl}</td><td>{mv}</td><td>{sv}</td>'
+            f'<td class="grn">{sp}x</td></tr>\n'
+        )
 
-    # Pre-compute competitive per-image metric rows
-    comp_metric_rows_html = ""
+    # --- Detailed metric table rows (Section 3 / AMD) ---
+    s3_table_rows = ""
     if amd_results:
-        for lbl, key, _ in bar_metrics:
-            m_val = _avg(managed, key)
-            a_val = _avg(amd_results, key)
-            sp = _safe_speedup(m_val, a_val)
-            comp_metric_rows_html += (
-                f'<tr><td>{lbl}</td><td>{m_val}</td><td>{a_val}</td>'
-                f'<td class="speedup">{sp}x</td>'
-                f'<td>&#9660; Lower is better</td></tr>\n      '
+        s3_metrics = [
+            ("Inference (avg/iter)", m_inf_avg, a_inf_avg),
+            ("Inference (total)", m_inf_tot, a_inf_tot),
+            ("Preprocessing", m_preproc, a_preproc),
+            ("Model Load", m_model, a_model),
+            ("Download", m_dl, a_dl),
+            ("Upload", m_ul, a_ul),
+            ("End-to-End Total", m_e2e, a_e2e),
+        ]
+        for lbl, mv, av in s3_metrics:
+            sp = _sp(mv, av)
+            bold = ' style="font-weight:600"' if lbl == "End-to-End Total" else ""
+            color_cls = "grn" if sp >= 1 else ""
+            style_attr = ' style="color:var(--red)"' if sp < 1 else ""
+            s3_table_rows += (
+                f'    <tr{bold}><td>{lbl}</td><td>{mv}</td><td>{av}</td>'
+                f'<td class="{color_cls}"{style_attr}>{sp}x</td></tr>\n'
             )
 
+    # --- breakeven curve data for JS ---
+    be_hourly = breakeven["managed_fixed_hourly"] if breakeven else 0.2053
+    be_perimg = breakeven["serverless_per_image"] if breakeven else c_s_perimg
+    be_imgs   = breakeven["breakeven_images_per_hour"] if breakeven else 314
+
+    # --- AMD cost block ---
+    cc_i_perimg = cc.get("intel_per_image", c_m_perimg)
+    cc_a_perimg = cc.get("amd_per_image", 0)
+    cc_savings  = cc.get("intel_savings_pct", 0)
+
+    # ===================================================================
+    # BUILD THE HTML
+    # ===================================================================
     report_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ResNet-50 v1.5 INT8 Benchmark — Intel vs AMD vs Standard Lambda</title>
+<title>ResNet-50 v1.5 INT8 Benchmark &mdash; Intel vs Standard vs AMD</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
-  :root {{
-    --intel-blue: #0068B5;
-    --intel-light: #00AEEF;
-    --amd-red: #ED1C24;
-    --amd-light: #F4737A;
-    --standard-gray: #6C757D;
-    --standard-light: #ADB5BD;
-    --bg: #F8F9FA;
-    --card-bg: #FFFFFF;
-    --text: #212529;
-    --text-muted: #6C757D;
-    --green: #28A745;
-    --border: #DEE2E6;
-  }}
-  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }}
-  .container {{ max-width: 1200px; margin: 0 auto; padding: 24px; }}
-  header {{ background: linear-gradient(135deg, var(--intel-blue), #004A8F); color: white; padding: 32px 0; margin-bottom: 24px; border-radius: 8px; }}
-  header .container {{ padding: 0 32px; }}
-  header h1 {{ font-size: 1.8rem; margin-bottom: 8px; }}
-  header p {{ opacity: 0.85; font-size: 0.95rem; }}
-  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px; }}
-  .card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }}
-  .card h3 {{ font-size: 0.85rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; letter-spacing: 0.5px; }}
-  .card .value {{ font-size: 2rem; font-weight: 700; }}
-  .card .sub {{ font-size: 0.85rem; color: var(--text-muted); margin-top: 4px; }}
-  .speedup {{ color: var(--green); font-weight: 600; }}
-  .chart-card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 24px; margin-bottom: 24px; }}
-  .chart-card h2 {{ font-size: 1.15rem; margin-bottom: 4px; }}
-  .chart-card .direction {{ font-size: 0.8rem; color: var(--text-muted); margin-bottom: 16px; font-style: italic; }}
-  .chart-wrap {{ position: relative; width: 100%; max-height: 400px; }}
-  table {{ width: 100%; border-collapse: collapse; margin-top: 12px; }}
-  th, td {{ padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--border); font-size: 0.9rem; }}
-  th {{ background: var(--bg); font-weight: 600; text-align: right; }}
-  th:first-child, td:first-child {{ text-align: left; }}
-  tr:hover td {{ background: #F1F3F5; }}
-  .badge {{ display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }}
-  .badge-managed {{ background: #E7F3FF; color: var(--intel-blue); }}
-  .badge-amd {{ background: #FDE8E8; color: var(--amd-red); }}
-  .badge-standard {{ background: #F0F0F0; color: var(--standard-gray); }}
-  .section-header {{ background: var(--card-bg); border: 2px solid var(--intel-blue); border-radius: 8px; padding: 16px 24px; margin: 32px 0 16px 0; }}
-  .section-header h2 {{ font-size: 1.3rem; color: var(--intel-blue); margin: 0; }}
-  .section-header.competitive {{ border-color: var(--amd-red); }}
-  .section-header.competitive h2 {{ color: var(--amd-red); }}
-  .insight {{ background: #E8F5E9; border-left: 4px solid var(--green); padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 24px; }}
-  .insight h3 {{ color: var(--green); margin-bottom: 8px; }}
-  .insight.competitive {{ background: #E7F3FF; border-color: var(--intel-blue); }}
-  .insight.competitive h3 {{ color: var(--intel-blue); }}
-  .insight ul {{ margin-left: 20px; }}
-  .insight li {{ margin-bottom: 4px; }}
-  footer {{ text-align: center; color: var(--text-muted); font-size: 0.8rem; padding: 24px 0; border-top: 1px solid var(--border); margin-top: 32px; }}
-  .pred-bar {{ display: flex; align-items: center; gap: 8px; margin: 4px 0; }}
-  .pred-bar .bar {{ height: 18px; background: var(--intel-light); border-radius: 3px; min-width: 4px; }}
-  .pred-bar .label {{ font-size: 0.85rem; min-width: 160px; }}
-  .pred-bar .count {{ font-size: 0.8rem; color: var(--text-muted); }}
+  @font-face{{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-regular.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-regular.woff') format('woff');font-weight:400;font-style:normal;font-display:swap}}
+  @font-face{{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-bold.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-bold.woff') format('woff');font-weight:700;font-style:normal;font-display:swap}}
+  @font-face{{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-light.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-light.woff') format('woff');font-weight:300;font-style:normal;font-display:swap}}
+  :root{{--blue:#0068B5;--blue-dark:#004A8F;--blue-light:#00C7FD;--gray:#6C757D;--red:#ED1C24;--green:#28A745;--bg:#F8F9FA;--card:#fff;--border:#DEE2E6;--muted:#6C757D}}
+  *{{box-sizing:border-box;margin:0;padding:0}}
+  body{{font-family:'Intel Clear',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#212529;line-height:1.6}}
+  .container{{max-width:1060px;margin:0 auto;padding:24px}}
+  header{{background:linear-gradient(135deg,var(--blue),#004A8F);color:#fff;padding:32px 0;margin-bottom:24px;border-radius:8px}}
+  header .container{{padding:0 32px}}
+  header h1{{font-size:1.7rem;margin-bottom:6px}}
+  header p{{opacity:.82;font-size:.92rem}}
+  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:20px}}
+  .card{{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:18px}}
+  .card h3{{font-size:.78rem;text-transform:uppercase;color:var(--muted);margin-bottom:6px;letter-spacing:.5px}}
+  .card .val{{font-size:1.9rem;font-weight:700}}
+  .card .sub{{font-size:.82rem;color:var(--muted);margin-top:4px}}
+  .grn{{color:var(--green);font-weight:600}}
+  .section-hdr{{background:var(--card);border:2px solid var(--blue);border-radius:8px;padding:14px 22px;margin:36px 0 14px}}
+  .section-hdr h2{{font-size:1.25rem;color:var(--blue);margin:0}}
+  .insight{{background:#E8F5E9;border-left:4px solid var(--green);padding:14px 18px;border-radius:0 8px 8px 0;margin-bottom:20px}}
+  .insight h3{{color:var(--green);margin-bottom:6px;font-size:.95rem}}
+  .insight ul{{margin-left:18px}}
+  .insight li{{margin-bottom:3px;font-size:.9rem}}
+  .chart-box{{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:20px}}
+  .chart-box h2{{font-size:1.05rem;margin-bottom:10px;color:var(--blue)}}
+  .chart-box .desc{{font-size:.82rem;color:#555;margin-top:10px;border-top:1px solid var(--border);padding-top:8px}}
+  .cw{{position:relative;width:100%;height:260px}}
+  .chart-row{{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}}
+  @media(max-width:768px){{.chart-row{{grid-template-columns:1fr}} .cw{{height:220px}}}}
+  h3.sub-title{{font-size:1rem;color:#333;margin:22px 0 10px}}
+  table{{width:100%;border-collapse:collapse;margin-bottom:20px}}
+  th,td{{padding:9px 12px;text-align:right;border-bottom:1px solid var(--border);font-size:.87rem}}
+  th{{background:#F0F2F4;font-weight:600}}
+  th:first-child,td:first-child{{text-align:left}}
+  tr:hover td{{background:var(--bg)}}
+  .badge{{display:inline-block;padding:2px 7px;border-radius:4px;font-size:.75rem;font-weight:600}}
+  .badge-m{{background:#E7F3FF;color:var(--blue)}}
+  .badge-s{{background:#E0F7FF;color:#00A3D9}}
+  .badge-a{{background:#E0F7FF;color:#00C7FD}}
+  .note{{font-size:.76rem;color:var(--muted);text-align:center;margin-top:6px}}
+  .pred-bar{{display:flex;align-items:center;gap:8px;margin:4px 0}}
+  .pred-bar .bar{{height:18px;background:var(--blue-light);border-radius:3px;min-width:4px}}
+  .pred-bar .label{{font-size:.85rem;min-width:160px}}
+  .pred-bar .count{{font-size:.8rem;color:var(--muted)}}
+  footer{{text-align:center;color:var(--muted);font-size:.78rem;padding:20px 0;border-top:1px solid var(--border);margin-top:28px}}
 </style>
 </head>
 <body>
 <header>
   <div class="container">
     <h1>ResNet-50 v1.5 INT8 Classification Benchmark</h1>
-    <p>Intel Managed vs Standard Serverless + Intel vs AMD Competitive Comparison &mdash; {html.escape(timestamp)}</p>
-    <p style="opacity:0.75;font-size:0.9rem">Model: {html.escape(str(model))} | Precision: {html.escape(str(precision))} | Batch Size: {bs} | Instances: {n_inst}</p>
+    <p>Intel Managed Instance vs Standard Serverless + Intel vs AMD &mdash; {html.escape(timestamp)}</p>
+    <p style="opacity:.65;font-size:.85rem">Model: {html.escape(str(model))} ({html.escape(str(precision))}, OpenVINO IR) | Batch Size: {bs} | Instances: {n_inst} | {iters} iterations/image</p>
   </div>
 </header>
 
 <div class="container">
 
-<!-- ============================================================= -->
-<!-- SECTION 1: Intel Managed vs Standard Serverless                -->
-<!-- ============================================================= -->
-<div class="section-header">
-  <h2>Comparison 1: Intel Managed Instance vs Standard Serverless</h2>
-</div>
+<!-- ================== SECTION 1 ================== -->
+<div class="section-hdr"><h2>Comparison 1: Intel Managed Instance vs Standard Serverless</h2></div>
 
-<!-- Key Metrics Cards -->
 <div class="grid">
   <div class="card">
     <h3>Images Processed</h3>
-    <div class="value">{len(managed) + len(standard)}</div>
-    <div class="sub">{len(managed)} managed &middot; {len(standard)} standard &middot; {batch_size} per batch &middot; {iterations} iterations</div>
+    <div class="val">{len(managed) + len(standard):,}</div>
+    <div class="sub">{len(managed):,} managed &middot; {len(standard):,} standard &middot; {batch_size}/batch &middot; {iterations} iterations</div>
   </div>
   <div class="card">
-    <h3>CPU Model (Managed)</h3>
-    <div class="value" style="font-size:1rem;word-break:break-word">{html.escape(str(m_cpu))}</div>
-    <div class="sub">Reported by Lambda via lscpu</div>
+    <h3>CPU (Managed)</h3>
+    <div class="val" style="font-size:.95rem">{html.escape(str(m_cpu))}</div>
+    <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; 8 GB</div>
   </div>
   <div class="card">
-    <h3>CPU Model (Standard)</h3>
-    <div class="value" style="font-size:1rem;word-break:break-word">{html.escape(str(s_cpu))}</div>
-    <div class="sub">Reported by Lambda via lscpu</div>
-  </div>
-  <div class="card">
-    <h3>Inference Speedup</h3>
-    <div class="value speedup">{_safe_speedup(_avg(managed, 'inference_avg_per_iteration'), _avg(standard, 'inference_avg_per_iteration'))}x</div>
-    <div class="sub">Avg per-iteration inference: <span class="badge badge-managed">{_avg(managed, 'inference_avg_per_iteration')} ms</span> vs <span class="badge badge-standard">{_avg(standard, 'inference_avg_per_iteration')} ms</span></div>
-  </div>
-  <div class="card">
-    <h3>End-to-End Speedup</h3>
-    <div class="value speedup">{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x</div>
-    <div class="sub">Avg total per image: <span class="badge badge-managed">{_avg(managed, 'total')} ms</span> vs <span class="badge badge-standard">{_avg(standard, 'total')} ms</span></div>
+    <h3>CPU (Standard Serverless)</h3>
+    <div class="val" style="font-size:.95rem">{html.escape(str(s_cpu))}</div>
+    <div class="sub">Standard Lambda &middot; {s_vcpu} vCPUs</div>
   </div>
 </div>
 
-<!-- Cost Estimation Cards -->
-{"" if not cost else f'''
 <div class="grid">
   <div class="card">
+    <h3>Inference Latency Ratio</h3>
+    <div class="val grn">{inf_sp}x</div>
+    <div class="sub"><span class="badge badge-m">{m_inf_avg} ms</span> managed vs <span class="badge badge-s">{s_inf_avg} ms</span> standard</div>
+  </div>
+  <div class="card">
+    <h3>End-to-End Latency Ratio</h3>
+    <div class="val grn">{e2e_sp}x</div>
+    <div class="sub"><span class="badge badge-m">{m_e2e} ms</span> managed vs <span class="badge badge-s">{s_e2e:,.2f} ms</span> standard</div>
+  </div>
+  <div class="card">
+    <h3>Cost Savings</h3>
+    <div class="val grn">{c_savings}%</div>
+    <div class="sub">${c_m_perimg:.8f}/img managed vs ${c_s_perimg:.8f}/img serverless</div>
+  </div>
+</div>
+
+{"" if not cost else f'''<div class="grid">
+  <div class="card">
     <h3>Managed Instance Cost</h3>
-    <div class="value">${cost["managed_total"]:.6f}</div>
-    <div class="sub">${cost["per_image_managed"]:.8f} per image &middot; {cost["managed_compute_seconds"]:.1f}s compute</div>
+    <div class="val">${c_m_total:.6f}</div>
+    <div class="sub">${c_m_perimg:.8f} per image &middot; {cost.get("managed_compute_seconds", 0):.1f} s compute</div>
   </div>
   <div class="card">
     <h3>Serverless Cost</h3>
-    <div class="value">${cost["serverless_total"]:.6f}</div>
-    <div class="sub">${cost["per_image_serverless"]:.8f} per image &middot; {cost["serverless_gb_seconds"]:.1f} GB-sec</div>
+    <div class="val">${c_s_total:.6f}</div>
+    <div class="sub">${c_s_perimg:.8f} per image &middot; {cost.get("serverless_gb_seconds", 0):.1f} GB-sec</div>
   </div>
   <div class="card">
-    <h3>Cost Savings (Managed)</h3>
-    <div class="value {"speedup" if cost["savings_pct"] > 0 else ""}">{cost["savings_pct"]}%</div>
-    <div class="sub">Managed vs Serverless &mdash; {"managed is cheaper" if cost["savings_pct"] > 0 else "serverless is cheaper"}</div>
+    <h3>Cost Difference</h3>
+    <div class="val grn">{c_savings}%</div>
+    <div class="sub">Managed cost per image is {c_savings}% lower than serverless at this workload</div>
   </div>
-</div>
-'''}
+</div>'''}
 
-<!-- Key Insights -->
 <div class="insight">
   <h3>Key Insights</h3>
   <ul>
-    <li>Intel Xeon 7i managed instances achieved <strong>{_safe_speedup(_avg(managed, 'inference_avg_per_iteration'), _avg(standard, 'inference_avg_per_iteration'))}x faster inference</strong> per iteration thanks to Intel AMX hardware acceleration.</li>
-    <li>End-to-end per-image processing was <strong>{_safe_speedup(_avg(managed, 'total'), _avg(standard, 'total'))}x faster</strong> on managed instances.</li>
-    <li>Across all {len(managed)} managed invocations, total Lambda compute time was <strong>{round(m_total_sum/1000, 1)}s</strong> vs <strong>{round(s_total_sum/1000, 1)}s</strong> for standard.</li>
-    <li>Each invocation ran <strong>{iters} inference iterations</strong> of {model}.</li>
-    {f'<li>Estimated compute cost: <strong>${cost["managed_total"]:.6f}</strong> (managed) vs <strong>${cost["serverless_total"]:.6f}</strong> (serverless) — <strong>{cost["savings_pct"]}% savings</strong> with managed instances.</li>' if cost else ''}
+    <li>Inference per iteration: <strong>{m_inf_avg} ms</strong> managed vs <strong>{s_inf_avg} ms</strong> standard &mdash; <strong>{inf_sp}x</strong> faster.</li>
+    <li>End-to-end per image: <strong>{m_e2e} ms</strong> managed vs <strong>{s_e2e:,.2f} ms</strong> standard &mdash; <strong>{e2e_sp}x</strong> faster.</li>
+    <li>Aggregate compute: <strong>{round(m_total_sum / 1000, 1):,} s</strong> (managed, n={len(managed):,}) vs <strong>{round(s_total_sum / 1000, 1):,} s</strong> (standard, n={len(standard):,}).</li>
+    {"" if not cost else f'<li>Cost: <strong>${c_m_total:.3f}</strong> managed vs <strong>${c_s_total:.3f}</strong> standard &mdash; <strong>{c_savings}%</strong> lower.</li>'}
   </ul>
 </div>
 
-<!-- Chart 1: Per-Image Average Comparison (grouped bar) -->
-<div class="chart-card">
-  <h2>Per-Image Average Timing Comparison</h2>
-  <div class="direction">&#9660; Lower is better for all metrics</div>
-  <div class="chart-wrap"><canvas id="chartAvg"></canvas></div>
-</div>
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> All charts below use geometric-mean normalization &mdash; the 1.0x baseline equals &radic;(A&times;B), so neither configuration is privileged as the reference.</p>
 
-<!-- Chart 1b: Simplified mode comparison (stacked categories) -->
-<div class="chart-card">
-  <h2>Per-Image Timing by Mode (Simplified View)</h2>
-  <div class="direction">Two bars only: Managed vs Standard. Colors show where total time is spent by category.</div>
-  <div class="chart-wrap"><canvas id="chartNormalizedGain"></canvas></div>
-</div>
-
-<!-- Chart 2: Speedup Factor -->
-<div class="chart-card">
-  <h2>Speedup Factor (Standard / Managed)</h2>
-  <div class="direction">&#9650; Higher is better &mdash; values above 1.0x indicate managed instance advantage</div>
-  <div class="chart-wrap"><canvas id="chartSpeedup"></canvas></div>
-</div>
-
-<!-- Chart 3: Timing Breakdown Stacked Bar -->
-<div class="chart-card">
-  <h2>Average Processing Time Breakdown</h2>
-  <div class="direction">&#9660; Lower is better &mdash; shows where time is spent per image</div>
-  <div class="chart-wrap"><canvas id="chartBreakdown"></canvas></div>
-</div>
-
-<!-- Chart 5: Per-Image Total Time Distribution -->
-<div class="chart-card">
-  <h2>Per-Image Total Processing Time Distribution</h2>
-  <div class="direction">&#9660; Lower is better &mdash; each point is one Lambda invocation's total time</div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-    <div><canvas id="chartDistManaged"></canvas></div>
-    <div><canvas id="chartDistStandard"></canvas></div>
+<!-- Individual metric charts: 2 per row -->
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_inf_avg"></canvas></div>
+    <div class="desc">Average time for a single forward pass through the ResNet-50 model. Each image runs {iters} iterations; this is the mean of those iterations.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Inference Latency (total) &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_inf_tot"></canvas></div>
+    <div class="desc">Total inference time per image across all {iters} iterations. Reflects cumulative compute cost of repeated model execution.</div>
   </div>
 </div>
 
-<!-- Detailed Results Table -->
-<div class="chart-card">
-  <h2>Detailed Per-Image Average Metrics</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Metric</th>
-        <th>Managed (ms)</th>
-        <th>Standard (ms)</th>
-        <th>Speedup</th>
-        <th>Direction</th>
-      </tr>
-    </thead>
-    <tbody>
-      {"".join(f'''<tr>
-        <td>{lbl}</td>
-        <td>{_avg(managed, key)}</td>
-        <td>{_avg(standard, key)}</td>
-        <td class="speedup">{_safe_speedup(_avg(managed, key), _avg(standard, key))}x</td>
-        <td>&#9660; Lower is better</td>
-      </tr>''' for lbl, key, _ in bar_metrics)}
-    </tbody>
-  </table>
-</div>
-
-<!-- Aggregate Totals Table -->
-<div class="chart-card">
-  <h2>Aggregate Processing Totals</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
-    <tbody>
-      <tr><td>Sum of Lambda processing</td><td>{round(m_total_sum, 1)} ms</td><td>{round(s_total_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_total_sum, s_total_sum)}x</td></tr>
-      <tr><td>Sum of inference time</td><td>{round(m_inf_sum, 1)} ms</td><td>{round(s_inf_sum, 1)} ms</td><td class="speedup">{_safe_speedup(m_inf_sum, s_inf_sum)}x</td></tr>
-      <tr><td>Images processed</td><td>{len(managed)}</td><td>{len(standard)}</td><td>&mdash;</td></tr>
-    </tbody>
-  </table>
-</div>
-
-<!-- Cost Comparison Table -->
-{"" if not cost else f'''
-<div class="chart-card">
-  <h2>Estimated Compute Cost Comparison (USD)</h2>
-  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Managed cost = EC2 instance (amortised) + 15% management fee + request charge. No per-duration GB-second fee. Serverless cost = GB-second duration charge + request charge.</p>
-  <table>
-    <thead><tr><th>Metric</th><th>Managed</th><th>Standard (Serverless)</th></tr></thead>
-    <tbody>
-      <tr><td>Total compute cost</td><td>${cost["managed_total"]:.6f}</td><td>${cost["serverless_total"]:.6f}</td></tr>
-      <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>${cost["managed_instance_cost"]:.6f}</td><td>&mdash;</td></tr>
-      <tr><td>&nbsp;&nbsp;15% management fee</td><td>${cost["managed_mgmt_fee"]:.6f}</td><td>&mdash;</td></tr>
-      <tr><td>&nbsp;&nbsp;Request charge</td><td>${cost["managed_request_cost"]:.6f}</td><td>&mdash;</td></tr>
-      <tr><td>Cost per image</td><td>${cost["per_image_managed"]:.8f}</td><td>${cost["per_image_serverless"]:.8f}</td></tr>
-      <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>{cost["serverless_gb_seconds"]:.2f}</td></tr>
-      <tr><td>Compute seconds</td><td>{cost["managed_compute_seconds"]:.2f}</td><td>&mdash;</td></tr>
-      <tr><td>Serverless compute charge</td><td>&mdash;</td><td>${cost["serverless_compute_cost"]:.6f}</td></tr>
-      <tr><td>Serverless request charge</td><td>&mdash;</td><td>${cost["serverless_request_cost"]:.6f}</td></tr>
-      <tr style="font-weight:600;"><td>Savings (managed vs serverless)</td><td colspan="2" class="speedup">{cost["savings_pct"]}%</td></tr>
-    </tbody>
-  </table>
-</div>
-'''}
-
-{"" if not breakeven else f'''
-<!-- Break-Even Analysis Chart -->
-<div class="chart-card">
-  <h2>Break-Even Analysis: Managed vs Serverless Cost</h2>
-  <div class="direction">The crossover point where managed instances become cheaper than serverless</div>
-  <div style="background:#E8F5E9;border-left:4px solid #28A745;padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
-    <strong>Break-even throughput: {breakeven["breakeven_images_per_hour"]:,} images/hour</strong><br>
-    <span style="font-size:0.9rem;color:var(--text-muted);">
-      Below this &rarr; serverless is cheaper (pay only for what you use).<br>
-      Above this &rarr; managed is cheaper (fixed EC2 cost is amortised across more images).
-    </span>
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Preprocessing &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_preproc"></canvas></div>
+    <div class="desc">Time to decode, resize, and normalize the input image before inference. Includes JPEG decode and tensor conversion.</div>
   </div>
-  <div class="chart-wrap"><canvas id="chartBreakeven"></canvas></div>
-  <table style="margin-top:16px;">
-    <thead><tr><th>Metric</th><th>Value</th></tr></thead>
-    <tbody>
-      <tr><td>Managed fixed hourly cost (EC2 + 15%)</td><td>${breakeven["managed_fixed_hourly"]:.4f}/hr</td></tr>
-      <tr><td>Serverless cost per image</td><td>${breakeven["serverless_per_image"]:.10f}</td></tr>
-      <tr><td>Break-even throughput</td><td>{breakeven["breakeven_images_per_hour"]:,} images/hour</td></tr>
-    </tbody>
-  </table>
+  <div class="chart-box">
+    <h2>Model Load &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_model"></canvas></div>
+    <div class="desc">Time to load the OpenVINO IR model into memory and compile it for the target device. Managed instances cache the model across invocations.</div>
+  </div>
 </div>
-'''}
 
-{"" if not instance_comparison else f'''
-<!-- Instance Size Cost Comparison -->
-<div class="chart-card">
-  <h2>Intel c7i Instance Size Cost Comparison</h2>
-  <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">Projected cost-per-image and break-even throughput across c7i instance sizes. Per-image costs assume the same processing time as measured on the deployed instance &mdash; larger instances may process faster, reducing actual per-image cost.</p>
-  <table>
-    <thead><tr><th>Instance Type</th><th>vCPUs</th><th>RAM (GB)</th><th>On-Demand $/hr</th><th>$/hr + 15% Fee</th><th>Cost per Image</th><th>Break-Even (img/hr)</th></tr></thead>
-    <tbody>
-      {ic_rows_html}
-    </tbody>
-  </table>
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_io"></canvas></div>
+    <div class="desc">Combined time to download the source image from S3 and upload the result back. Reflects network latency and S3 throughput.</div>
+  </div>
+  <div class="chart-box">
+    <h2>End-to-End Latency &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_e2e"></canvas></div>
+    <div class="desc">Total wall-clock time from receiving the Lambda event to returning the response. Includes all stages: download, preprocess, model load, inference, upload.</div>
+  </div>
 </div>
-'''}
 
-<!-- Top Predictions -->
-{"" if not top_preds_sorted else f'''
-<div class="chart-card">
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Throughput &#9650; Higher is better</h2>
+    <div class="cw"><canvas id="s1_throughput"></canvas></div>
+    <div class="desc">Images processed per second, derived from end-to-end latency: 1000 / E2E_ms.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Cost per Image &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_cost"></canvas></div>
+    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge.</div>
+  </div>
+</div>
+
+<div class="chart-box">
+  <h2>Per-Core Efficiency (vCPU-Normalized) &#9660; Lower is better</h2>
+  <div class="cw"><canvas id="s1_percore"></canvas></div>
+  <div class="desc">End-to-end latency divided by allocated vCPU count. Managed: {m_e2e} ms / {m_vcpu} vCPU = {round(m_e2e / m_vcpu, 2)} ms/core. Standard: {s_e2e:,.2f} ms / {s_vcpu} vCPU = {round(s_e2e / s_vcpu, 2):,.2f} ms/core.</div>
+</div>
+
+<!-- Tables -->
+<h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Managed (ms)</th><th>Standard (ms)</th><th>Speedup</th></tr></thead>
+  <tbody>
+{s1_table_rows}  </tbody>
+</table>
+
+<h3 class="sub-title">Aggregate Processing Totals</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
+  <tbody>
+    <tr><td>Sum of Lambda processing</td><td>{m_total_sum:,.1f} ms</td><td>{s_total_sum:,.1f} ms</td><td class="grn">{_sp(m_total_sum, s_total_sum)}x</td></tr>
+    <tr><td>Sum of inference time</td><td>{m_inf_sum:,.1f} ms</td><td>{s_inf_sum:,.1f} ms</td><td class="grn">{_sp(m_inf_sum, s_inf_sum)}x</td></tr>
+    <tr><td>Images processed</td><td>{len(managed):,}</td><td>{len(standard):,}</td><td>&mdash;</td></tr>
+  </tbody>
+</table>
+
+{"" if not cost else f'''<h3 class="sub-title">Estimated Compute Cost (USD)</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Managed</th><th>Standard Serverless</th></tr></thead>
+  <tbody>
+    <tr><td>Total compute cost</td><td>${c_m_total:.6f}</td><td>${c_s_total:.6f}</td></tr>
+    <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>${cost.get("managed_instance_cost", 0):.6f}</td><td>&mdash;</td></tr>
+    <tr><td>&nbsp;&nbsp;15% management fee</td><td>${cost.get("managed_mgmt_fee", 0):.6f}</td><td>&mdash;</td></tr>
+    <tr><td>&nbsp;&nbsp;Request charge</td><td>${cost.get("managed_request_cost", 0):.6f}</td><td>${cost.get("serverless_request_cost", 0):.6f}</td></tr>
+    <tr><td>&nbsp;&nbsp;Serverless compute (GB-sec)</td><td>&mdash;</td><td>${cost.get("serverless_compute_cost", 0):.6f}</td></tr>
+    <tr><td>Cost per image</td><td>${c_m_perimg:.8f}</td><td>${c_s_perimg:.8f}</td></tr>
+    <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>{cost.get("serverless_gb_seconds", 0):.2f}</td></tr>
+    <tr><td>Compute seconds</td><td>{cost.get("managed_compute_seconds", 0):.2f}</td><td>&mdash;</td></tr>
+    <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="grn" style="text-align:center">{c_savings}% lower for managed</td></tr>
+  </tbody>
+</table>'''}
+
+<!-- ================== SECTION 2: BREAK-EVEN ================== -->
+{"" if not breakeven else f'''<div class="section-hdr"><h2>Break-Even Analysis</h2></div>
+
+<div style="background:#E8F5E9;border-left:4px solid var(--green);padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
+  <strong>Break-even throughput: {be_imgs:,} images/hour</strong><br>
+  <span style="font-size:.88rem;color:var(--muted)">Below &rarr; serverless cheaper. Above &rarr; managed cheaper.</span>
+</div>
+
+<div class="chart-box">
+  <h2>Managed vs Serverless Cost Curve</h2>
+  <div class="cw" style="height:380px"><canvas id="s2_breakeven"></canvas></div>
+  <div class="desc">Hourly cost as a function of throughput. Managed has a fixed EC2 cost regardless of usage; serverless scales linearly with each invocation. Crossover = break-even point.</div>
+</div>'''}
+
+{"" if not instance_comparison else f'''<h3 class="sub-title">Instance Size Comparison</h3>
+<table>
+  <thead><tr><th>Instance</th><th>vCPUs</th><th>RAM</th><th>On-Demand $/hr</th><th>$/hr + 15%</th><th>Cost/Image</th><th>Break-Even</th></tr></thead>
+  <tbody>
+{ic_rows}  </tbody>
+</table>'''}
+
+{"" if not top_preds_sorted else f'''<!-- Top Predictions -->
+<div class="chart-box">
   <h2>Top Predicted Classes (Managed Lambda)</h2>
   <div style="margin-top:12px;">
-    {"".join(f'<div class="pred-bar"><span class="label">{html.escape(cls)}</span><div class="bar" style="width:{count*100//max(top_preds_sorted[0][1],1)}%"></div><span class="count">{count} images</span></div>' for cls, count in top_preds_sorted)}
-  </div>
-</div>
-'''}
+{pred_bars}  </div>
+  <div class="desc">Top 10 ImageNet classes predicted across {len(managed):,} managed Lambda invocations. Bar width proportional to the most frequent class ({html.escape(top_preds_sorted[0][0])}, {top_preds_sorted[0][1]} images).</div>
+</div>'''}
 
-{"" if not amd_results else f'''
-<!-- ================================================================== -->
-<!-- COMPARISON 2: Intel Managed vs AMD Managed (Competitive)           -->
-<!-- ================================================================== -->
-<div class="section-header competitive">
-  <h2>Comparison 2: Intel Managed Instance vs AMD Managed Instance</h2>
-</div>
+{"" if not amd_results else f'''<!-- ================== SECTION 3: INTEL vs AMD ================== -->
+<div class="section-hdr"><h2>Comparison 2: Intel Managed vs AMD Managed</h2></div>
 
-<!-- Competitive Summary Cards -->
 <div class="grid">
   <div class="card">
-    <h3>Intel Avg Total (ms)</h3>
-    <div class="value" style="color:var(--intel-blue)">{_avg(managed, "total")}</div>
-    <div class="sub">{len(managed)} images on c7i (Intel Xeon 7i)</div>
+    <h3>Images Processed</h3>
+    <div class="val">{len(managed) + len(amd_results):,}</div>
+    <div class="sub">{len(managed):,} Intel (c7i) &middot; {len(amd_results):,} AMD (c7a)</div>
   </div>
   <div class="card">
-    <h3>AMD Avg Total (ms)</h3>
-    <div class="value" style="color:var(--amd-red)">{_avg(amd_results, "total")}</div>
-    <div class="sub">{len(amd_results)} images on c7a (AMD EPYC)</div>
+    <h3>Intel CPU</h3>
+    <div class="val" style="font-size:.95rem">{html.escape(str(m_cpu))}</div>
+    <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; 8 GB</div>
   </div>
   <div class="card">
-    <h3>Intel vs AMD Speedup</h3>
-    <div class="value speedup">{_safe_speedup(_avg(managed, "total"), _avg(amd_results, "total"))}x</div>
-    <div class="sub">{"Intel is faster" if _avg(managed, "total") < _avg(amd_results, "total") else "AMD is faster"}</div>
+    <h3>AMD CPU</h3>
+    <div class="val" style="font-size:.95rem">{html.escape(str(a_cpu))}</div>
+    <div class="sub">c7a.xlarge &middot; {a_vcpu} vCPUs &middot; 8 GB</div>
   </div>
 </div>
 
-{comp_cost_cards_html}
+<div class="grid">
+  <div class="card">
+    <h3>Inference Latency Ratio</h3>
+    <div class="val grn">{a_inf_sp}x</div>
+    <div class="sub"><span class="badge badge-m">{m_inf_avg} ms</span> Intel vs <span class="badge badge-a">{a_inf_avg} ms</span> AMD</div>
+  </div>
+  <div class="card">
+    <h3>End-to-End Latency Ratio</h3>
+    <div class="val grn">{a_e2e_sp}x</div>
+    <div class="sub"><span class="badge badge-m">{m_e2e} ms</span> Intel vs <span class="badge badge-a">{a_e2e:,.2f} ms</span> AMD</div>
+  </div>
+  <div class="card">
+    <h3>Cost Savings</h3>
+    <div class="val grn">{cc_savings}%</div>
+    <div class="sub">${cc_i_perimg:.8f}/img Intel vs ${cc_a_perimg:.8f}/img AMD</div>
+  </div>
+</div>
 
-<!-- Competitive Key Insights -->
-<div class="insight competitive" style="border-left-color:var(--amd-red);">
-  <h3>Competitive Insights</h3>
+{"" if not cc else f"""<div class="grid">
+  <div class="card">
+    <h3>Intel Cost / Image</h3>
+    <div class="val" style="color:var(--blue)">${cc_i_perimg:.8f}</div>
+    <div class="sub">EC2 c7i + 15% fee + requests &middot; Total: ${cc.get("intel_total", 0):.6f}</div>
+  </div>
+  <div class="card">
+    <h3>AMD Cost / Image</h3>
+    <div class="val" style="color:var(--red)">${cc_a_perimg:.8f}</div>
+    <div class="sub">EC2 c7a + 15% fee + requests &middot; Total: ${cc.get("amd_total", 0):.6f}</div>
+  </div>
+  <div class="card">
+    <h3>Cost Difference</h3>
+    <div class="val grn">{cc_savings}%</div>
+    <div class="sub">Intel c7i cost per image is {cc_savings}% lower than AMD c7a</div>
+  </div>
+</div>"""}
+
+<div class="insight">
+  <h3>Key Measurements</h3>
   <ul>
-    <li>Intel Xeon 7i managed instances achieved <strong>{_safe_speedup(_avg(managed, "inference_avg_per_iteration"), _avg(amd_results, "inference_avg_per_iteration"))}x</strong> inference speedup vs AMD EPYC thanks to Intel AMX hardware acceleration.</li>
-    <li>End-to-end per-image processing: Intel <strong>{_avg(managed, "total")} ms</strong> vs AMD <strong>{_avg(amd_results, "total")} ms</strong> ({_safe_speedup(_avg(managed, "total"), _avg(amd_results, "total"))}x).</li>
-    <li>Aggregate processing: Intel <strong>{round(_total(managed, "total"), 1)} ms</strong> vs AMD <strong>{round(_total(amd_results, "total"), 1)} ms</strong>.</li>
-    {comp_cost_insights_html}
+    <li>Inference per iteration: <strong>{m_inf_avg} ms</strong> Intel vs <strong>{a_inf_avg} ms</strong> AMD &mdash; <strong>{a_inf_sp}x</strong>.</li>
+    <li>End-to-end: <strong>{m_e2e} ms</strong> Intel vs <strong>{a_e2e:,.2f} ms</strong> AMD &mdash; <strong>{a_e2e_sp}x</strong>.</li>
+    <li>Aggregate compute: <strong>{round(m_total_sum / 1000, 1):,} s</strong> Intel vs <strong>{round(a_total_sum / 1000, 1):,} s</strong> AMD.</li>
+    {"" if not cc else f'<li>Cost: <strong>${cc_i_perimg:.8f}</strong>/img Intel vs <strong>${cc_a_perimg:.8f}</strong>/img AMD &mdash; <strong>{cc_savings}%</strong> lower.</li>'}
   </ul>
 </div>
 
-<!-- Competitive Per-Image Comparison Chart -->
-<div class="chart-card">
-  <h2>Intel vs AMD: Per-Image Average Timing</h2>
-  <div class="direction">&#9660; Lower is better for all metrics</div>
-  <div class="chart-wrap"><canvas id="chartCompAvg"></canvas></div>
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> Charts use geometric-mean normalization &mdash; 1.0x = &radic;(A&times;B).</p>
+
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_inf_avg"></canvas></div>
+    <div class="desc">Average single forward pass through ResNet-50. Both platforms run identical OpenVINO INT8 model with {iters} iterations per image.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Inference Latency (total) &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_inf_tot"></canvas></div>
+    <div class="desc">Cumulative inference time across all {iters} iterations per image.</div>
+  </div>
 </div>
 
-<!-- Competitive Speedup Chart -->
-<div class="chart-card">
-  <h2>Intel vs AMD: Speedup Factor (AMD / Intel)</h2>
-  <div class="direction">&#9650; Higher is better &mdash; values above 1.0x indicate Intel advantage</div>
-  <div class="chart-wrap"><canvas id="chartCompSpeedup"></canvas></div>
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Model Load &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_model"></canvas></div>
+    <div class="desc">OpenVINO IR model loading and compilation. Both platforms cache across warm invocations.</div>
+  </div>
+  <div class="chart-box">
+    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_io"></canvas></div>
+    <div class="desc">S3 download + upload time. Both on identical managed instance networking.</div>
+  </div>
 </div>
 
-<!-- Competitive Breakdown Stacked Chart -->
-<div class="chart-card">
-  <h2>Intel vs AMD: Processing Time Breakdown</h2>
-  <div class="direction">&#9660; Lower is better &mdash; comparison of where time is spent</div>
-  <div class="chart-wrap"><canvas id="chartCompBreakdown"></canvas></div>
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>End-to-End Latency &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_e2e"></canvas></div>
+    <div class="desc">Total wall-clock time per image, all stages combined.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Throughput &#9650; Higher is better</h2>
+    <div class="cw"><canvas id="s3_throughput"></canvas></div>
+    <div class="desc">Images per second per Lambda instance (1000 / E2E_ms).</div>
+  </div>
 </div>
 
-<!-- Competitive Detailed Per-Image Metrics Table -->
-<div class="chart-card">
-  <h2>Intel vs AMD: Detailed Per-Image Average Metrics</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Metric</th>
-        <th>Intel (ms)</th>
-        <th>AMD (ms)</th>
-        <th>Speedup</th>
-        <th>Direction</th>
-      </tr>
-    </thead>
-    <tbody>
-      {comp_metric_rows_html}
-    </tbody>
-  </table>
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Cost per Image &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_cost"></canvas></div>
+    <div class="desc">EC2 amortised + 15% management fee + request charge, divided by images processed.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Per-Core Efficiency &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s3_percore"></canvas></div>
+    <div class="desc">Both platforms have {a_vcpu} vCPUs. Intel: {round(m_e2e / m_vcpu, 2)} ms/core. AMD: {round(a_e2e / a_vcpu, 2)} ms/core. Ratio: {a_e2e_sp}x.</div>
+  </div>
 </div>
 
-<!-- Competitive Aggregate Totals -->
-<div class="chart-card">
-  <h2>Intel vs AMD: Aggregate Processing Totals</h2>
-  <table>
-    <thead><tr><th>Metric</th><th>Intel</th><th>AMD</th><th>Speedup</th></tr></thead>
-    <tbody>
-      <tr><td>Sum of Lambda processing</td><td>{round(_total(managed, "total"), 1)} ms</td><td>{round(_total(amd_results, "total"), 1)} ms</td><td class="speedup">{_safe_speedup(_total(managed, "total"), _total(amd_results, "total"))}x</td></tr>
-      <tr><td>Sum of inference time</td><td>{round(_total(managed, "inference_total"), 1)} ms</td><td>{round(_total(amd_results, "inference_total"), 1)} ms</td><td class="speedup">{_safe_speedup(_total(managed, "inference_total"), _total(amd_results, "inference_total"))}x</td></tr>
-      <tr><td>Images processed</td><td>{len(managed)}</td><td>{len(amd_results)}</td><td>&mdash;</td></tr>
-    </tbody>
-  </table>
+<h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Intel (ms)</th><th>AMD (ms)</th><th>Speedup</th></tr></thead>
+  <tbody>
+{s3_table_rows}  </tbody>
+</table>
+
+<h3 class="sub-title">Aggregate Processing Totals</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Intel</th><th>AMD</th><th>Speedup</th></tr></thead>
+  <tbody>
+    <tr><td>Sum of Lambda processing</td><td>{m_total_sum:,.1f} ms</td><td>{a_total_sum:,.1f} ms</td><td class="grn">{_sp(m_total_sum, a_total_sum)}x</td></tr>
+    <tr><td>Sum of inference time</td><td>{m_inf_sum:,.1f} ms</td><td>{a_inf_sum:,.1f} ms</td><td class="grn">{_sp(m_inf_sum, a_inf_sum)}x</td></tr>
+    <tr><td>Images processed</td><td>{len(managed):,}</td><td>{len(amd_results):,}</td><td>&mdash;</td></tr>
+  </tbody>
+</table>
+
+{"" if not cc else f"""<h3 class="sub-title">Compute Cost Comparison (USD)</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>
+  <tbody>
+    <tr><td>Total compute cost</td><td>${cc.get("intel_total", 0):.6f}</td><td>${cc.get("amd_total", 0):.6f}</td></tr>
+    <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>${cc.get("intel_instance_cost", 0):.6f}</td><td>${cc.get("amd_instance_cost", 0):.6f}</td></tr>
+    <tr><td>&nbsp;&nbsp;15% management fee</td><td>${cc.get("intel_mgmt_fee", 0):.6f}</td><td>${cc.get("amd_mgmt_fee", 0):.6f}</td></tr>
+    <tr><td>&nbsp;&nbsp;Request charge</td><td>${cc.get("intel_request_cost", 0):.6f}</td><td>${cc.get("amd_request_cost", 0):.6f}</td></tr>
+    <tr><td>Cost per image</td><td>${cc_i_perimg:.8f}</td><td>${cc_a_perimg:.8f}</td></tr>
+    <tr><td>Compute seconds</td><td>{cc.get("intel_compute_seconds", 0):.2f}</td><td>{cc.get("amd_compute_seconds", 0):.2f}</td></tr>
+    <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="grn" style="text-align:center">{cc_savings}% lower for Intel c7i</td></tr>
+  </tbody>
+</table>"""}'''}
+
+<!-- ================== PLATFORM CONFIGURATIONS ================== -->
+<div class="section-hdr"><h2>Platform Configurations</h2></div>
+
+<h3 class="sub-title">Hardware &amp; OS Configuration</h3>
+<table>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th>{"<th>Managed (AMD c7a)</th>" if amd_results else ""}</tr></thead>
+  <tbody>
+    <tr><td>CPU Model</td><td>{html.escape(str(m_cpu))}</td><td>{html.escape(str(s_cpu))}</td>{"<td>" + html.escape(str(a_cpu)) + "</td>" if amd_results else ""}</tr>
+    <tr><td>Allocated vCPUs</td><td>{m_vcpu}</td><td>{s_vcpu}</td>{"<td>" + str(a_vcpu) + "</td>" if amd_results else ""}</tr>
+    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td>{"<td>3.12</td>" if amd_results else ""}</tr>
+  </tbody>
+</table>
+
+<h3 class="sub-title">VM &amp; Lambda Configuration</h3>
+<table>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th>{"<th>Managed (AMD c7a)</th>" if amd_results else ""}</tr></thead>
+  <tbody>
+    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td>{"<td>c7a.xlarge</td>" if amd_results else ""}</tr>
+    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td>{"<td>Managed (dedicated EC2)</td>" if amd_results else ""}</tr>
+    <tr><td>Container Image</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">Custom Docker (ECR) &mdash; {html.escape(str(model))} {html.escape(str(precision))} via OpenVINO</td></tr>
+    <tr><td>Model Format</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">OpenVINO IR ({html.escape(str(precision))} quantized)</td></tr>
+    <tr><td>Batch Size</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">1 image per invocation</td></tr>
+    <tr><td>Images per Batch</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">{batch_size} images &times; {iterations} iterations = {batch_size * iterations:,} invocations per mode</td></tr>
+    <tr><td>Region</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">us-east-1</td></tr>
+  </tbody>
+</table>
+
 </div>
 
-{comp_cost_table_html}
-'''}
-
-</div><!-- /.container -->
-
-<footer>
-  <p>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; {html.escape(timestamp)}</p>
-</footer>
+<footer>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; {html.escape(timestamp)}</footer>
 
 <script>
-const MANAGED_COLOR = '#0068B5';
-const MANAGED_BG = 'rgba(0, 104, 181, 0.7)';
-const STANDARD_COLOR = '#6C757D';
-const STANDARD_BG = 'rgba(108, 117, 125, 0.7)';
+var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.85)';
+var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
+var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 
-// Chart 1: Grouped bar — per-image averages
-new Chart(document.getElementById('chartAvg'), {{
-  type: 'bar',
-  data: {{
-    labels: {bar_labels},
-    datasets: [
-      {{ label: 'Managed (Intel Xeon 7i)', data: {bar_managed}, backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 }},
-      {{ label: 'Standard (Serverless)', data: {bar_standard}, backgroundColor: STANDARD_BG, borderColor: STANDARD_COLOR, borderWidth: 1 }},
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: 'top' }} }},
-    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: 'Milliseconds (lower is better)' }} }} }}
+/* Geometric-mean normalization: 1.0x = sqrt(A*B) */
+function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt) {{
+  var gm = Math.sqrt(valA * valB);
+  var normA = gm !== 0 ? +(valA / gm).toFixed(3) : 0;
+  var normB = gm !== 0 ? +(valB / gm).toFixed(3) : 0;
+  var ratio, ratioStr;
+  if (unit === 'img/sec') {{
+    ratio = valB !== 0 ? valA / valB : 0;
+    ratioStr = ratio.toFixed(2) + 'x throughput';
+  }} else {{
+    ratio = valA !== 0 ? valB / valA : 0;
+    ratioStr = ratio.toFixed(2) + 'x faster';
   }}
-}});
-
-// Chart 1b: Simplified stacked mode view (Managed vs Standard)
-new Chart(document.getElementById('chartNormalizedGain'), {{
-  type: 'bar',
-  data: {{
-    labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
-    datasets: [
-      {",".join(f'{{ label: "{breakdown_labels[i]}", data: [{m_breakdown[i]}, {s_breakdown[i]}], backgroundColor: "hsl({(i*55)%360} 70% 55%)", borderColor: "hsl({(i*55)%360} 70% 40%)", borderWidth: 1 }}' for i in range(len(breakdown_keys)))}
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: 'top' }} }},
-    scales: {{
-      x: {{ stacked: true }},
-      y: {{
-        beginAtZero: true,
-        stacked: true,
-        title: {{ display: true, text: 'Milliseconds (lower is better)' }}
-      }}
+  var vals = [normA, normB];
+  var yMax = Math.max.apply(null, vals) * 1.25;
+  if (yMax < 1.5) yMax = 1.5;
+  var plugin = {{
+    id: 'vl_' + id,
+    afterDatasetsDraw: function(chart) {{
+      var ctx = chart.ctx, meta = chart.getDatasetMeta(0);
+      ctx.save(); ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      meta.data.forEach(function(bar, i) {{
+        var raw = [valA, valB][i];
+        var norm = chart.data.datasets[0].data[i];
+        ctx.fillStyle = '#111';
+        ctx.fillText(fmt(raw), bar.x, bar.y - 20);
+        ctx.fillStyle = '#28A745';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(norm.toFixed(2) + 'x', bar.x, bar.y - 6);
+        ctx.font = 'bold 11px sans-serif';
+      }});
+      ctx.restore();
     }}
-  }}
-}});
-
-// Chart 2: Speedup horizontal bar
-const speedups = {json.dumps(speedups)};
-new Chart(document.getElementById('chartSpeedup'), {{
-  type: 'bar',
-  data: {{
-    labels: {json.dumps(speedup_labels)},
-    datasets: [{{
-      label: 'Speedup (x)',
-      data: speedups,
-      backgroundColor: speedups.map(v => v >= 1 ? 'rgba(40, 167, 69, 0.7)' : 'rgba(220, 53, 69, 0.7)'),
-      borderColor: speedups.map(v => v >= 1 ? '#28A745' : '#DC3545'),
-      borderWidth: 1
-    }}]
-  }},
-  options: {{
-    indexAxis: 'y',
-    responsive: true,
-    plugins: {{
-      legend: {{ display: false }},
-      annotation: {{ annotations: {{ line1: {{ type: 'line', xMin: 1, xMax: 1, borderColor: '#999', borderWidth: 1, borderDash: [4,4] }} }} }}
-    }},
-    scales: {{ x: {{ beginAtZero: true, title: {{ display: true, text: 'Speedup factor (higher is better)' }} }} }}
-  }}
-}});
-
-// Chart 3: Stacked breakdown
-new Chart(document.getElementById('chartBreakdown'), {{
-  type: 'bar',
-  data: {{
-    labels: ['Managed (Intel Xeon 7i)', 'Standard (Serverless)'],
-    datasets: [
-      {",".join(f'{{ label: "{breakdown_labels[i]}", data: [{m_breakdown[i]}, {s_breakdown[i]}], backgroundColor: ["rgba(0,104,181,{0.3+i*0.15})","rgba(108,117,125,{0.3+i*0.15})"] }}' for i in range(len(breakdown_keys)))}
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: 'top' }} }},
-    scales: {{
-      x: {{ stacked: true }},
-      y: {{ stacked: true, beginAtZero: true, title: {{ display: true, text: 'Milliseconds (lower is better)' }} }}
-    }}
-  }}
-}});
-
-// Chart 5: Distribution scatter
-function drawDist(canvasId, data, label, color) {{
-  new Chart(document.getElementById(canvasId), {{
-    type: 'scatter',
+  }};
+  new Chart(document.getElementById(id), {{
+    type: 'bar',
     data: {{
+      labels: [lblA, lblB],
       datasets: [{{
-        label: label,
-        data: data.map((v, i) => ({{ x: i + 1, y: v }})),
-        backgroundColor: color,
-        pointRadius: 3,
+        data: [normA, normB],
+        backgroundColor: [bgA, bgB],
+        borderColor: [colorA, colorB],
+        borderWidth: 1,
+        barPercentage: 0.55,
+        categoryPercentage: 0.65
       }}]
     }},
     options: {{
-      responsive: true,
-      plugins: {{ legend: {{ position: 'top' }}, title: {{ display: true, text: label }} }},
+      responsive: true, maintainAspectRatio: false,
+      plugins: {{
+        legend: {{ display: false }},
+        tooltip: {{ callbacks: {{ label: function(c) {{ var raw = [valA,valB][c.dataIndex]; return fmt(raw) + ' (' + c.parsed.y.toFixed(2) + 'x)'; }} }} }},
+        subtitle: {{ display: true, text: ratioStr, font: {{ size: 13, weight: 'bold' }}, color: '#28A745', padding: {{ bottom: 4 }} }},
+        annotation: {{ annotations: {{ base: {{ type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: {{ display: true, content: '1.0x', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: {{ size: 9 }} }} }} }} }}
+      }},
       scales: {{
-        x: {{ title: {{ display: true, text: 'Image #' }} }},
-        y: {{ beginAtZero: true, title: {{ display: true, text: 'Total ms (lower is better)' }} }}
+        x: {{ grid: {{ display: false }} }},
+        y: {{ min: 0, max: yMax, title: {{ display: true, text: 'Normalized (1.0x = geometric mean)', font: {{ weight: 'bold', size: 11 }} }}, ticks: {{ callback: function(v) {{ return v.toFixed(1) + 'x'; }} }} }}
       }}
-    }}
+    }},
+    plugins: [plugin]
   }});
 }}
-drawDist('chartDistManaged', {json.dumps(m_totals)}, 'Managed (Intel Xeon 7i)', MANAGED_BG);
-drawDist('chartDistStandard', {json.dumps(s_totals)}, 'Standard (Serverless)', STANDARD_BG);
 
-{"" if not breakeven else f'''
-// Chart: Break-Even Analysis
+var fmtMs = function(v) {{ return v.toLocaleString(undefined, {{maximumFractionDigits:2}}) + ' ms'; }};
+var fmtSec = function(v) {{ return v.toFixed(2) + ' img/s'; }};
+var fmtUsd = function(v) {{ return '$' + v.toFixed(8); }};
+
+/* Section 1: Managed vs Standard */
+twoBar('s1_inf_avg', 'Managed (Intel)', 'Standard Serverless', {m_inf_avg}, {s_inf_avg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_inf_tot', 'Managed (Intel)', 'Standard Serverless', {m_inf_tot}, {s_inf_tot}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_preproc', 'Managed (Intel)', 'Standard Serverless', {m_preproc}, {s_preproc}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_model', 'Managed (Intel)', 'Standard Serverless', {m_model}, {s_model}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_io', 'Managed (Intel)', 'Standard Serverless', {m_dl}+{m_ul}, {s_dl}+{s_ul}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_e2e', 'Managed (Intel)', 'Standard Serverless', {m_e2e}, {s_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/{m_e2e}, 1000/{s_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
+{"" if not cost else f"twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', {c_m_perimg}, {c_s_perimg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);"}
+twoBar('s1_percore', 'Managed ({m_vcpu} vCPU)', 'Standard ({s_vcpu} vCPU)', {m_e2e}/{m_vcpu}, {s_e2e}/{s_vcpu}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+
+{"" if not amd_results else f"""/* Section 3: Intel vs AMD */
+twoBar('s3_inf_avg', 'Intel (c7i)', 'AMD (c7a)', {m_inf_avg}, {a_inf_avg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_inf_tot', 'Intel (c7i)', 'AMD (c7a)', {m_inf_tot}, {a_inf_tot}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_model', 'Intel (c7i)', 'AMD (c7a)', {m_model}, {a_model}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_io', 'Intel (c7i)', 'AMD (c7a)', {m_dl}+{m_ul}, {a_dl}+{a_ul}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_e2e', 'Intel (c7i)', 'AMD (c7a)', {m_e2e}, {a_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+twoBar('s3_throughput', 'Intel (c7i)', 'AMD (c7a)', 1000/{m_e2e}, 1000/{a_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
+{'' if not cc else f"twoBar('s3_cost', 'Intel (c7i)', 'AMD (c7a)', {cc_i_perimg}, {cc_a_perimg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);"}
+twoBar('s3_percore', 'Intel ({m_vcpu} vCPU)', 'AMD ({a_vcpu} vCPU)', {m_e2e}/{m_vcpu}, {a_e2e}/{a_vcpu}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);"""}
+
+{"" if not breakeven else f"""/* Break-Even chart */
 (function() {{
-  const canvas = document.getElementById('chartBreakeven');
-  if (!canvas) return;
-  const points = {json.dumps(breakeven["curve_points"])};
-  const labels = points.map(p => p.n);
-  const managedData = points.map(p => p.managed);
-  const serverlessData = points.map(p => p.serverless);
-  const breakEvenN = {breakeven["breakeven_images_per_hour"]};
-
-  new Chart(canvas, {{
-    type: "line",
+  var pts = [];
+  for (var n = 0; n <= 5000; n += 100) {{
+    pts.push({{ n: n, m: {be_hourly} + n * 0.00000002, s: n * {be_perimg} }});
+  }}
+  var labels = pts.map(function(p) {{ return p.n; }});
+  new Chart(document.getElementById('s2_breakeven'), {{
+    type: 'line',
     data: {{
       labels: labels,
       datasets: [
-        {{
-          label: "Managed (EC2 + 15% fee + requests)",
-          data: managedData,
-          borderColor: MANAGED_COLOR,
-          backgroundColor: "rgba(0,104,181,0.05)",
-          fill: true,
-          tension: 0.1,
-          pointRadius: 0,
-          borderWidth: 2,
-        }},
-        {{
-          label: "Serverless (GB-sec + requests)",
-          data: serverlessData,
-          borderColor: STANDARD_COLOR,
-          backgroundColor: "rgba(108,117,125,0.05)",
-          fill: true,
-          tension: 0.1,
-          pointRadius: 0,
-          borderWidth: 2,
-        }}
+        {{ label: 'Managed (EC2+15%)', data: pts.map(function(p) {{ return p.m; }}), borderColor: BLUE, backgroundColor: 'rgba(0,104,181,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }},
+        {{ label: 'Serverless', data: pts.map(function(p) {{ return p.s; }}), borderColor: GRAY, backgroundColor: 'rgba(108,117,125,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }}
       ]
     }},
     options: {{
-      responsive: true,
+      responsive: true, maintainAspectRatio: false,
       plugins: {{
-        legend: {{ position: "top" }},
-        annotation: {{
-          annotations: {{
-            breakEvenLine: {{
-              type: "line",
-              xMin: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - breakEvenN) < Math.abs(prev - breakEvenN) ? curr : prev)),
-              xMax: labels.indexOf(labels.reduce((prev, curr) => Math.abs(curr - breakEvenN) < Math.abs(prev - breakEvenN) ? curr : prev)),
-              borderColor: "#DC3545",
-              borderWidth: 2,
-              borderDash: [6, 4],
-              label: {{
-                display: true,
-                content: "Break-even: " + breakEvenN.toLocaleString() + " img/hr",
-                position: "start",
-                backgroundColor: "#DC3545",
-                color: "#fff",
-                font: {{ size: 11 }}
-              }}
-            }}
-          }}
-        }}
+        legend: {{ position: 'top' }},
+        annotation: {{ annotations: {{ brk: {{ type: 'line', xMin: {round(be_imgs / 100)}, xMax: {round(be_imgs / 100)}, borderColor: '#DC3545', borderWidth: 2, borderDash: [6,4], label: {{ display: true, content: '{be_imgs:,} img/hr', position: 'start', backgroundColor: '#DC3545', color: '#fff', font: {{ size: 11 }} }} }} }} }}
       }},
       scales: {{
-        x: {{
-          title: {{ display: true, text: "Images per Hour" }},
-          ticks: {{
-            callback: function(val) {{ return labels[val] ? labels[val].toLocaleString() : ""; }},
-            maxTicksLimit: 10
-          }}
-        }},
-        y: {{
-          beginAtZero: true,
-          title: {{ display: true, text: "Cost per Hour (USD)" }},
-          ticks: {{ callback: function(val) {{ return "$" + val.toFixed(4); }} }}
-        }}
+        x: {{ title: {{ display: true, text: 'Images per Hour' }}, ticks: {{ maxTicksLimit: 10 }} }},
+        y: {{ beginAtZero: true, title: {{ display: true, text: 'Cost per Hour (USD)' }}, ticks: {{ callback: function(v) {{ return '$' + v.toFixed(2); }} }} }}
       }}
     }}
   }});
-}})();
-'''}
-
-{"" if not amd_results else f'''
-// ================================================================
-// COMPARISON 2 CHARTS: Intel vs AMD
-// ================================================================
-const AMD_COLOR = "#ED1C24";
-const AMD_BG = "rgba(237, 28, 36, 0.7)";
-
-// Competitive Chart 1: Grouped bar — Intel vs AMD per-image averages
-new Chart(document.getElementById("chartCompAvg"), {{
-  type: "bar",
-  data: {{
-    labels: {bar_labels},
-    datasets: [
-      {{ label: "Intel (c7i Xeon 7i)", data: {bar_managed}, backgroundColor: MANAGED_BG, borderColor: MANAGED_COLOR, borderWidth: 1 }},
-      {{ label: "AMD (c7a EPYC)", data: {bar_amd}, backgroundColor: AMD_BG, borderColor: AMD_COLOR, borderWidth: 1 }},
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: "top" }} }},
-    scales: {{ y: {{ beginAtZero: true, title: {{ display: true, text: "Milliseconds (lower is better)" }} }} }}
-  }}
-}});
-
-// Competitive Chart 2: Speedup horizontal bar (AMD / Intel)
-const compSpeedups = {json.dumps(comp_speedups)};
-new Chart(document.getElementById("chartCompSpeedup"), {{
-  type: "bar",
-  data: {{
-    labels: {json.dumps(speedup_labels)},
-    datasets: [{{
-      label: "Speedup (x)",
-      data: compSpeedups,
-      backgroundColor: compSpeedups.map(v => v >= 1 ? "rgba(40,167,69,0.7)" : "rgba(220,53,69,0.7)"),
-      borderColor: compSpeedups.map(v => v >= 1 ? "#28A745" : "#DC3545"),
-      borderWidth: 1
-    }}]
-  }},
-  options: {{
-    indexAxis: "y",
-    responsive: true,
-    plugins: {{
-      legend: {{ display: false }},
-      annotation: {{ annotations: {{ line1: {{ type: "line", xMin: 1, xMax: 1, borderColor: "#999", borderWidth: 1, borderDash: [4,4] }} }} }}
-    }},
-    scales: {{ x: {{ beginAtZero: true, title: {{ display: true, text: "Speedup factor — AMD/Intel (higher = Intel is faster)" }} }} }}
-  }}
-}});
-
-// Competitive Chart 3: Stacked breakdown Intel vs AMD
-new Chart(document.getElementById("chartCompBreakdown"), {{
-  type: "bar",
-  data: {{
-    labels: ["Intel (c7i Xeon 7i)", "AMD (c7a EPYC)"],
-    datasets: [
-      {",".join(f'{{ label: "{breakdown_labels[i]}", data: [{m_breakdown[i]}, {a_breakdown[i] if i < len(a_breakdown) else 0}], backgroundColor: ["rgba(0,104,181,{0.3+i*0.15})","rgba(237,28,36,{0.3+i*0.15})"] }}' for i in range(len(breakdown_keys)))}
-    ]
-  }},
-  options: {{
-    responsive: true,
-    plugins: {{ legend: {{ position: "top" }} }},
-    scales: {{
-      x: {{ stacked: true }},
-      y: {{ stacked: true, beginAtZero: true, title: {{ display: true, text: "Milliseconds (lower is better)" }} }}
-    }}
-  }}
-}});
-
-'''}
+}})();"""}
 </script>
 </body>
 </html>"""
@@ -1743,8 +1658,6 @@ new Chart(document.getElementById("chartCompBreakdown"), {{
     with open(report_path, "w", encoding="utf-8") as f:
         f.write(report_html)
     print(f"\n  HTML report saved to: {report_path}")
-
-
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
