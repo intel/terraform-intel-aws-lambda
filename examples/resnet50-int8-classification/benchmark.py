@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-Benchmark: ResNet-50 v1.5 INT8 — Dual Comparison.
+Benchmark: ResNet-50 v1.5 INT8 — Intel Managed vs Standard Serverless.
 
-Uploads test images to the managed/, amd/, and standard/ prefixes in the S3
-input bucket, waits for each Lambda to produce results, then generates two
-comparisons:
-  1. Intel Managed Instance vs Standard Serverless (cost & performance)
-  2. Intel Managed Instance vs AMD Managed Instance (competitive head-to-head)
+Uploads test images to the managed/ and standard/ prefixes in the S3
+input bucket, waits for each Lambda to produce results, then generates
+a comparison:
+  Intel Managed Instance vs Standard Serverless (cost & performance)
 
 Uses ResNet-50 v1.5 with INT8 precision, batched inference, and
 multi-instance execution via OpenVINO Runtime.
@@ -45,17 +44,14 @@ DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
 #   2) 15% management fee — AWS charges 15% of the EC2 cost
 #   3) Request charge — $0.20 per 1M requests (no per-duration GB-second fee)
 DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 c7i.xlarge on-demand us-east-1
-DEFAULT_AMD_MANAGED_HOURLY_RATE = 0.1530  # EC2 c7a.xlarge on-demand us-east-1
 MANAGED_INSTANCE_MGMT_FEE_PCT = 0.15  # 15% management fee on EC2 cost
 DEFAULT_MANAGED_REQUEST_RATE = 0.20 / 1_000_000  # $0.20 per 1M requests
 
 
-def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge",
-                       amd_instance_type="c7a.xlarge"):
+def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
     """Query the AWS Pricing API for current Lambda and EC2 rates.
 
-    Returns a dict with keys matching estimate_costs() parameters, including
-    both Intel and AMD managed instance hourly rates.
+    Returns a dict with keys matching estimate_costs() parameters.
     """
 
     # The Pricing API uses long-form region names (e.g. "US East (N. Virginia)")
@@ -126,35 +122,31 @@ def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge",
     except Exception as exc:
         print(f"  [live-pricing] Lambda request lookup failed: {exc}")
 
-    # --- EC2 on-demand hourly rates (Intel + AMD managed instance backing) ---
-    for label, itype, rate_key in [
-        ("Intel", instance_type, "managed_hourly_rate"),
-        ("AMD", amd_instance_type, "amd_hourly_rate"),
-    ]:
-        try:
-            resp = pricing.get_products(
-                ServiceCode="AmazonEC2",
-                Filters=[
-                    {"Type": "TERM_MATCH", "Field": "location", "Value": location},
-                    {"Type": "TERM_MATCH", "Field": "instanceType", "Value": itype},
-                    {"Type": "TERM_MATCH", "Field": "operatingSystem", "Value": "Linux"},
-                    {"Type": "TERM_MATCH", "Field": "tenancy", "Value": "Shared"},
-                    {"Type": "TERM_MATCH", "Field": "preInstalledSw", "Value": "NA"},
-                    {"Type": "TERM_MATCH", "Field": "capacitystatus", "Value": "Used"},
-                ],
-                MaxResults=10,
-            )
-            for item in resp.get("PriceList", []):
-                product = json.loads(item) if isinstance(item, str) else item
-                terms = product.get("terms", {}).get("OnDemand", {})
-                for term in terms.values():
-                    for dim in term.get("priceDimensions", {}).values():
-                        price = float(dim["pricePerUnit"]["USD"])
-                        if price > 0:
-                            rates[rate_key] = price
-                            break
-        except Exception as exc:
-            print(f"  [live-pricing] EC2 {itype} ({label}) lookup failed: {exc}")
+    # --- EC2 on-demand hourly rate (Intel managed instance backing) ---
+    try:
+        resp = pricing.get_products(
+            ServiceCode="AmazonEC2",
+            Filters=[
+                {"Type": "TERM_MATCH", "Field": "location", "Value": location},
+                {"Type": "TERM_MATCH", "Field": "instanceType", "Value": instance_type},
+                {"Type": "TERM_MATCH", "Field": "operatingSystem", "Value": "Linux"},
+                {"Type": "TERM_MATCH", "Field": "tenancy", "Value": "Shared"},
+                {"Type": "TERM_MATCH", "Field": "preInstalledSw", "Value": "NA"},
+                {"Type": "TERM_MATCH", "Field": "capacitystatus", "Value": "Used"},
+            ],
+            MaxResults=10,
+        )
+        for item in resp.get("PriceList", []):
+            product = json.loads(item) if isinstance(item, str) else item
+            terms = product.get("terms", {}).get("OnDemand", {})
+            for term in terms.values():
+                for dim in term.get("priceDimensions", {}).values():
+                    price = float(dim["pricePerUnit"]["USD"])
+                    if price > 0:
+                        rates["managed_hourly_rate"] = price
+                        break
+    except Exception as exc:
+        print(f"  [live-pricing] EC2 {instance_type} (Intel) lookup failed: {exc}")
 
     if not rates:
         print("  [live-pricing] No rates retrieved; falling back to defaults.")
@@ -164,7 +156,6 @@ def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge",
     rates.setdefault("serverless_gb_sec_rate", DEFAULT_SERVERLESS_GB_SECOND_RATE)
     rates.setdefault("serverless_req_rate", DEFAULT_SERVERLESS_REQUEST_RATE)
     rates.setdefault("managed_hourly_rate", DEFAULT_MANAGED_HOURLY_RATE)
-    rates.setdefault("amd_hourly_rate", DEFAULT_AMD_MANAGED_HOURLY_RATE)
 
     return rates
 
@@ -221,49 +212,6 @@ def estimate_costs(managed_results, standard_results,
         "per_image_serverless": per_image_s,
         "per_image_managed": per_image_m,
         "savings_pct": round((1 - m_total / s_total) * 100, 1) if s_total > 0 else 0,
-    }
-
-
-def estimate_competitive_costs(intel_results, amd_results,
-                               intel_hourly=DEFAULT_MANAGED_HOURLY_RATE,
-                               amd_hourly=DEFAULT_AMD_MANAGED_HOURLY_RATE,
-                               req_rate=DEFAULT_MANAGED_REQUEST_RATE,
-                               mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
-    """Return cost comparison dict for Intel managed vs AMD managed."""
-    def _managed_cost(results, hourly_rate):
-        total_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in results)
-        inst_cost = total_sec * (hourly_rate / 3600.0)
-        mgmt_fee = inst_cost * mgmt_fee_pct
-        requests = len(results) * req_rate
-        total = inst_cost + mgmt_fee + requests
-        return {
-            "total": total,
-            "instance_cost": inst_cost,
-            "mgmt_fee": mgmt_fee,
-            "request_cost": requests,
-            "compute_seconds": total_sec,
-            "per_image": total / max(len(results), 1),
-        }
-
-    ic = _managed_cost(intel_results, intel_hourly)
-    ac = _managed_cost(amd_results, amd_hourly)
-
-    return {
-        "intel_total": ic["total"],
-        "intel_instance_cost": ic["instance_cost"],
-        "intel_mgmt_fee": ic["mgmt_fee"],
-        "intel_request_cost": ic["request_cost"],
-        "intel_compute_seconds": ic["compute_seconds"],
-        "intel_per_image": ic["per_image"],
-        "intel_hourly": intel_hourly,
-        "amd_total": ac["total"],
-        "amd_instance_cost": ac["instance_cost"],
-        "amd_mgmt_fee": ac["mgmt_fee"],
-        "amd_request_cost": ac["request_cost"],
-        "amd_compute_seconds": ac["compute_seconds"],
-        "amd_per_image": ac["per_image"],
-        "amd_hourly": amd_hourly,
-        "intel_savings_pct": round((1 - ic["total"] / ac["total"]) * 100, 1) if ac["total"] > 0 else 0,
     }
 
 
@@ -516,7 +464,7 @@ def run_benchmark(args):
         print("Running warmup invocations (results excluded from benchmark)...")
         warmup_id = str(uuid.uuid4())[:8]
         warmup_image = image_paths[0]  # single image for warmup
-        for prefix, label in [("managed/", "Managed "), ("amd/", "AMD     "), ("standard/", "Standard")]:
+        for prefix, label in [("managed/", "Managed "), ("standard/", "Standard")]:
             mode = prefix.rstrip("/")
             upload_image(args.input_bucket, prefix, warmup_image, f"warmup_{warmup_id}")
             result_key = f"results/{mode}/test_warmup_{warmup_id}_result.json"
@@ -529,32 +477,25 @@ def run_benchmark(args):
 
     managed_results = []
     standard_results = []
-    amd_results = []
     managed_wall_times = []
     standard_wall_times = []
-    amd_wall_times = []
 
     for i in range(args.iterations):
         run_id = str(uuid.uuid4())[:8]
         print(f"Iteration {i + 1}/{args.iterations} (run_id={run_id}, images={batch_size})...")
 
-        # Upload to all three prefixes (concurrently for batch)
+        # Upload to both prefixes (concurrently for batch)
         if is_batch:
             t0 = time.time()
             managed_uploads = upload_batch(args.input_bucket, "managed/", image_paths, run_id)
-            amd_uploads = upload_batch(args.input_bucket, "amd/", image_paths, run_id)
             standard_uploads = upload_batch(args.input_bucket, "standard/", image_paths, run_id)
             upload_time = time.time() - t0
-            print(f"  Uploaded {batch_size * 3} images in {upload_time:.1f}s")
+            print(f"  Uploaded {batch_size * 2} images in {upload_time:.1f}s")
 
             # Build expected result keys
             managed_keys = [
                 f"results/managed/{basename}_{run_id}_result.json"
                 for basename, _ in managed_uploads
-            ]
-            amd_keys = [
-                f"results/amd/{basename}_{run_id}_result.json"
-                for basename, _ in amd_uploads
             ]
             standard_keys = [
                 f"results/standard/{basename}_{run_id}_result.json"
@@ -564,7 +505,6 @@ def run_benchmark(args):
             # Collect results concurrently, track wall-clock time per function
             for label, keys, store, wall_store in [
                 ("Managed ", managed_keys, managed_results, managed_wall_times),
-                ("AMD     ", amd_keys, amd_results, amd_wall_times),
                 ("Standard", standard_keys, standard_results, standard_wall_times),
             ]:
                 t_start = time.time()
@@ -588,16 +528,13 @@ def run_benchmark(args):
         else:
             # Single-image mode (original behaviour)
             upload_image(args.input_bucket, "managed/", image_paths[0], run_id)
-            upload_image(args.input_bucket, "amd/", image_paths[0], run_id)
             upload_image(args.input_bucket, "standard/", image_paths[0], run_id)
 
             managed_key = f"results/managed/test_{run_id}_result.json"
-            amd_key = f"results/amd/test_{run_id}_result.json"
             standard_key = f"results/standard/test_{run_id}_result.json"
 
             for label, key, store, wall_store in [
                 ("Managed ", managed_key, managed_results, managed_wall_times),
-                ("AMD     ", amd_key, amd_results, amd_wall_times),
                 ("Standard", standard_key, standard_results, standard_wall_times),
             ]:
                 try:
@@ -616,24 +553,20 @@ def run_benchmark(args):
     gb_sec_rate = args.serverless_gb_second_rate
     req_rate = DEFAULT_SERVERLESS_REQUEST_RATE
     hourly_rate = args.managed_hourly_rate
-    amd_hourly_rate = args.amd_hourly_rate
     pricing_source = "hardcoded defaults"
 
     if not args.no_live_pricing:
         region = s3.meta.region_name or "us-east-1"
         print(f"\nFetching live pricing from AWS Pricing API (region: {region}) ...")
-        live = fetch_live_pricing(region=region, instance_type=args.instance_type,
-                                  amd_instance_type=args.amd_instance_type)
+        live = fetch_live_pricing(region=region, instance_type=args.instance_type)
         if live:
             gb_sec_rate = live["serverless_gb_sec_rate"]
             req_rate = live["serverless_req_rate"]
             hourly_rate = live["managed_hourly_rate"]
-            amd_hourly_rate = live["amd_hourly_rate"]
             pricing_source = "AWS Pricing API (live)"
             print(f"  Lambda GB-second        : ${gb_sec_rate}")
             print(f"  Lambda request          : ${req_rate}")
             print(f"  EC2 {args.instance_type} hourly : ${hourly_rate}")
-            print(f"  EC2 {args.amd_instance_type} hourly: ${amd_hourly_rate}")
             print(f"  Management fee          : {MANAGED_INSTANCE_MGMT_FEE_PCT*100:.0f}% of EC2 cost")
         else:
             print("  Falling back to hardcoded defaults.")
@@ -665,42 +598,26 @@ def run_benchmark(args):
             serverless_req_rate=req_rate,
         )
 
-    # Intel vs AMD competitive cost
-    competitive_cost = None
-    if amd_results:
-        competitive_cost = estimate_competitive_costs(
-            managed_results, amd_results,
-            intel_hourly=hourly_rate,
-            amd_hourly=amd_hourly_rate,
-        )
-        competitive_cost["pricing_source"] = pricing_source
-
     print_results(
         managed_results, standard_results,
-        amd_results=amd_results,
         batch_size=batch_size,
         managed_wall_times=managed_wall_times,
         standard_wall_times=standard_wall_times,
-        amd_wall_times=amd_wall_times,
         cost=cost,
         breakeven=breakeven,
         instance_comparison=instance_comparison,
-        competitive_cost=competitive_cost,
     )
 
     generate_html_report(
         managed_results, standard_results,
-        amd_results=amd_results,
         batch_size=batch_size,
         iterations=args.iterations,
         managed_wall_times=managed_wall_times,
         standard_wall_times=standard_wall_times,
-        amd_wall_times=amd_wall_times,
         report_path=args.report,
         cost=cost,
         breakeven=breakeven,
         instance_comparison=instance_comparison,
-        competitive_cost=competitive_cost,
     )
 
 
@@ -708,10 +625,9 @@ def run_benchmark(args):
 # Reporting
 # ---------------------------------------------------------------------------
 
-def print_results(managed, standard, amd_results=None, batch_size=1,
+def print_results(managed, standard, batch_size=1,
                   managed_wall_times=None, standard_wall_times=None,
-                  amd_wall_times=None, cost=None, breakeven=None,
-                  instance_comparison=None, competitive_cost=None):
+                  cost=None, breakeven=None, instance_comparison=None):
     """Print formatted comparison tables."""
     if not managed or not standard:
         print("\nInsufficient results for comparison.")
@@ -719,8 +635,6 @@ def print_results(managed, standard, amd_results=None, batch_size=1,
 
     managed_wall_times = managed_wall_times or []
     standard_wall_times = standard_wall_times or []
-    amd_wall_times = amd_wall_times or []
-    amd_results = amd_results or []
     cost = cost or {}
 
     def avg(results, key):
@@ -836,53 +750,6 @@ def print_results(managed, standard, amd_results=None, batch_size=1,
         print(f"  Note: Per-image costs assume same processing time as measured on the deployed instance.")
         print(f"  Larger instances may process faster, reducing actual per-image cost.")
 
-    # ===================================================================
-    # SECTION 2: Intel Managed vs AMD Managed
-    # ===================================================================
-    if amd_results:
-        m_cpu = managed[0].get("cpu_model", "N/A")
-        a_cpu = amd_results[0].get("cpu_model", "N/A")
-        print(f"\n{'=' * w}")
-        print("  COMPARISON 2: Intel Managed vs AMD Managed (Competitive)")
-        print(f"  Results: intel={len(managed)}, amd={len(amd_results)}")
-        print(f"  CPU (Intel): {m_cpu}")
-        print(f"  CPU (AMD):   {a_cpu}")
-        print(f"{'=' * w}")
-
-        print(f"\n  Per-Image Averages:")
-        print(f"  {'Metric':<25} {'Intel (ms)':>14} {'AMD (ms)':>14} {'Intel Adv':>10}")
-        print(f"  {'-' * 25} {'-' * 14} {'-' * 14} {'-' * 10}")
-        for label, key in metrics:
-            m = avg(managed, key)
-            a = avg(amd_results, key)
-            speedup_val = a / m if m > 0 else float("inf")
-            print(f"  {label:<25} {m:>14.1f} {a:>14.1f} {speedup_val:>9.2f}x")
-        print(f"  {'-' * 25} {'-' * 14} {'-' * 14} {'-' * 10}")
-
-        m_total_ms = total_sum(managed, "total")
-        a_total_ms = total_sum(amd_results, "total")
-        m_inf_ms = total_sum(managed, "inference_total")
-        a_inf_ms = total_sum(amd_results, "inference_total")
-        print(f"\n  Aggregate Totals:")
-        print(f"  {'Metric':<35} {'Intel':>14} {'AMD':>14} {'Intel Adv':>10}")
-        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
-        speedup_val = a_total_ms / m_total_ms if m_total_ms > 0 else float("inf")
-        print(f"  {'Sum of Lambda processing (ms)':<35} {m_total_ms:>14.0f} {a_total_ms:>14.0f} {speedup_val:>9.2f}x")
-        speedup_val = a_inf_ms / m_inf_ms if m_inf_ms > 0 else float("inf")
-        print(f"  {'Sum of inference time (ms)':<35} {m_inf_ms:>14.0f} {a_inf_ms:>14.0f} {speedup_val:>9.2f}x")
-        print(f"  {'Images processed':<35} {len(managed):>14} {len(amd_results):>14}")
-        print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
-
-        if competitive_cost:
-            cc = competitive_cost
-            print(f"\n  Cost Comparison (Intel vs AMD managed)  [rates: {cc.get('pricing_source', '?')}]")
-            print(f"  {'Metric':<35} {'Intel':>14} {'AMD':>14} {'Intel Saves':>12}")
-            print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 12}")
-            print(f"  {'Total cost':<35} ${cc['intel_total']:>13.6f} ${cc['amd_total']:>13.6f} {cc['intel_savings_pct']:>10.1f}%")
-            print(f"  {'Cost per image':<35} ${cc['intel_per_image']:>13.8f} ${cc['amd_per_image']:>13.8f}")
-            print(f"  {'EC2 hourly rate':<35} ${cc['intel_hourly']:>13.4f} ${cc['amd_hourly']:>13.4f}")
-            print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 12}")
-
     # Top prediction from first managed result
     preds = managed[0].get("top5_predictions")
     if preds:
@@ -896,12 +763,11 @@ def print_results(managed, standard, amd_results=None, batch_size=1,
 # HTML Report
 # ---------------------------------------------------------------------------
 
-def generate_html_report(managed, standard, amd_results=None, batch_size=1,
+def generate_html_report(managed, standard, batch_size=1,
                          iterations=5, managed_wall_times=None,
-                         standard_wall_times=None, amd_wall_times=None,
+                         standard_wall_times=None,
                          report_path="benchmark_report.html", cost=None,
-                         breakeven=None, instance_comparison=None,
-                         competitive_cost=None):
+                         breakeven=None, instance_comparison=None):
     """Generate an HTML report with geo-mean normalized charts, Intel Clear
     font, dual-blue colour scheme, classification results, and platform
     configuration tables.  All values are dynamic — nothing is hardcoded."""
@@ -910,10 +776,7 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
 
     managed_wall_times = managed_wall_times or []
     standard_wall_times = standard_wall_times or []
-    amd_wall_times = amd_wall_times or []
-    amd_results = amd_results or []
     cost = cost or {}
-    competitive_cost = competitive_cost or {}
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     iters = managed[0].get("inference_iterations", "?")
     model = managed[0].get("model_name", "N/A")
@@ -922,7 +785,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     n_inst = managed[0].get("num_instances", "?")
     m_cpu = managed[0].get("cpu_model", "N/A")
     s_cpu = standard[0].get("cpu_model", "N/A")
-    a_cpu = amd_results[0].get("cpu_model", "N/A") if amd_results else "N/A"
 
     # --- helpers --------------------------------------------------------
     def _avg(results, key):
@@ -957,17 +819,6 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     m_inf_sum   = _total(managed, "inference_total")
     s_inf_sum   = _total(standard, "inference_total")
 
-    # AMD averages (may be zero / empty)
-    a_inf_avg = _avg(amd_results, "inference_avg_per_iteration")
-    a_inf_tot = _avg(amd_results, "inference_total")
-    a_preproc = _avg(amd_results, "preprocess")
-    a_model   = _avg(amd_results, "model_load")
-    a_dl      = _avg(amd_results, "download")
-    a_ul      = _avg(amd_results, "upload")
-    a_e2e     = _avg(amd_results, "total")
-    a_total_sum = _total(amd_results, "total")
-    a_inf_sum   = _total(amd_results, "inference_total")
-
     # cost shortcuts
     c_m_total  = cost.get("managed_total", 0)
     c_s_total  = cost.get("serverless_total", 0)
@@ -975,23 +826,15 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     c_s_perimg = cost.get("per_image_serverless", 0)
     c_savings  = cost.get("savings_pct", 0)
 
-    cc = competitive_cost  # may be empty dict
-
     # derived
     inf_sp  = _sp(m_inf_avg, s_inf_avg)
     e2e_sp  = _sp(m_e2e, s_e2e)
     m_tput  = round(1000 / m_e2e, 4) if m_e2e > 0 else 0
     s_tput  = round(1000 / s_e2e, 4) if s_e2e > 0 else 0
 
-    # AMD derived
-    a_inf_sp  = _sp(m_inf_avg, a_inf_avg) if amd_results else 0
-    a_e2e_sp  = _sp(m_e2e, a_e2e) if amd_results else 0
-    a_tput    = round(1000 / a_e2e, 4) if amd_results and a_e2e > 0 else 0
-
     # vCPU counts (from instance metadata when available)
     m_vcpu = 4   # c7i.xlarge
     s_vcpu = 2   # standard lambda
-    a_vcpu = 4   # c7a.xlarge
 
     # Top predictions summary
     top_preds = {}
@@ -1052,37 +895,12 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
             f'<td class="grn">{sp}x</td></tr>\n'
         )
 
-    # --- Detailed metric table rows (Section 3 / AMD) ---
+    # --- breakeven curve data for JS ---
     s3_table_rows = ""
-    if amd_results:
-        s3_metrics = [
-            ("Inference (avg/iter)", m_inf_avg, a_inf_avg),
-            ("Inference (total)", m_inf_tot, a_inf_tot),
-            ("Preprocessing", m_preproc, a_preproc),
-            ("Model Load", m_model, a_model),
-            ("Download", m_dl, a_dl),
-            ("Upload", m_ul, a_ul),
-            ("End-to-End Total", m_e2e, a_e2e),
-        ]
-        for lbl, mv, av in s3_metrics:
-            sp = _sp(mv, av)
-            bold = ' style="font-weight:600"' if lbl == "End-to-End Total" else ""
-            color_cls = "grn" if sp >= 1 else ""
-            style_attr = ' style="color:var(--red)"' if sp < 1 else ""
-            s3_table_rows += (
-                f'    <tr{bold}><td>{lbl}</td><td>{mv}</td><td>{av}</td>'
-                f'<td class="{color_cls}"{style_attr}>{sp}x</td></tr>\n'
-            )
-
     # --- breakeven curve data for JS ---
     be_hourly = breakeven["managed_fixed_hourly"] if breakeven else 0.2053
     be_perimg = breakeven["serverless_per_image"] if breakeven else c_s_perimg
     be_imgs   = breakeven["breakeven_images_per_hour"] if breakeven else 314
-
-    # --- AMD cost block ---
-    cc_i_perimg = cc.get("intel_per_image", c_m_perimg)
-    cc_a_perimg = cc.get("amd_per_image", 0)
-    cc_savings  = cc.get("intel_savings_pct", 0)
 
     # ===================================================================
     # BUILD THE HTML
@@ -1092,7 +910,7 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ResNet-50 v1.5 INT8 Benchmark &mdash; Intel vs Standard vs AMD</title>
+<title>ResNet-50 v1.5 INT8 Benchmark &mdash; Intel Managed vs Standard Serverless</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -1147,7 +965,7 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
 <header>
   <div class="container">
     <h1>ResNet-50 v1.5 INT8 Classification Benchmark</h1>
-    <p>Intel Managed Instance vs Standard Serverless + Intel vs AMD &mdash; {html.escape(timestamp)}</p>
+    <p>Intel Managed Instance vs Standard Serverless &mdash; {html.escape(timestamp)}</p>
     <p style="opacity:.65;font-size:.85rem">Model: {html.escape(str(model))} ({html.escape(str(precision))}, OpenVINO IR) | Batch Size: {bs} | Instances: {n_inst} | {iters} iterations/image</p>
   </div>
 </header>
@@ -1345,72 +1163,15 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
   <div class="desc">Top 10 ImageNet classes predicted across {len(managed):,} managed Lambda invocations. Bar width proportional to the most frequent class ({html.escape(top_preds_sorted[0][0])}, {top_preds_sorted[0][1]} images).</div>
 </div>'''}
 
-{"" if not amd_results else f'''<!-- ================== SECTION 3: INTEL vs AMD ================== -->
-<div class="section-hdr"><h2>Comparison 2: Intel Managed vs AMD Managed</h2></div>
 
-<div class="grid">
-  <div class="card">
-    <h3>Images Processed</h3>
-    <div class="val">{len(managed) + len(amd_results):,}</div>
-    <div class="sub">{len(managed):,} Intel (c7i) &middot; {len(amd_results):,} AMD (c7a)</div>
-  </div>
-  <div class="card">
-    <h3>Intel CPU</h3>
-    <div class="val" style="font-size:.95rem">{html.escape(str(m_cpu))}</div>
-    <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; 8 GB</div>
-  </div>
-  <div class="card">
-    <h3>AMD CPU</h3>
-    <div class="val" style="font-size:.95rem">{html.escape(str(a_cpu))}</div>
-    <div class="sub">c7a.xlarge &middot; {a_vcpu} vCPUs &middot; 8 GB</div>
-  </div>
-</div>
 
-<div class="grid">
-  <div class="card">
-    <h3>Inference Latency Ratio</h3>
-    <div class="val grn">{a_inf_sp}x</div>
-    <div class="sub"><span class="badge badge-m">{m_inf_avg} ms</span> Intel vs <span class="badge badge-a">{a_inf_avg} ms</span> AMD</div>
-  </div>
-  <div class="card">
-    <h3>End-to-End Latency Ratio</h3>
-    <div class="val grn">{a_e2e_sp}x</div>
-    <div class="sub"><span class="badge badge-m">{m_e2e} ms</span> Intel vs <span class="badge badge-a">{a_e2e:,.2f} ms</span> AMD</div>
-  </div>
-  <div class="card">
-    <h3>Cost Savings</h3>
-    <div class="val grn">{cc_savings}%</div>
-    <div class="sub">${cc_i_perimg:.8f}/img Intel vs ${cc_a_perimg:.8f}/img AMD</div>
-  </div>
-</div>
 
-{"" if not cc else f"""<div class="grid">
-  <div class="card">
-    <h3>Intel Cost / Image</h3>
-    <div class="val" style="color:var(--blue)">${cc_i_perimg:.8f}</div>
-    <div class="sub">EC2 c7i + 15% fee + requests &middot; Total: ${cc.get("intel_total", 0):.6f}</div>
-  </div>
-  <div class="card">
-    <h3>AMD Cost / Image</h3>
-    <div class="val" style="color:var(--red)">${cc_a_perimg:.8f}</div>
-    <div class="sub">EC2 c7a + 15% fee + requests &middot; Total: ${cc.get("amd_total", 0):.6f}</div>
-  </div>
-  <div class="card">
-    <h3>Cost Difference</h3>
-    <div class="val grn">{cc_savings}%</div>
-    <div class="sub">Intel c7i cost per image is {cc_savings}% lower than AMD c7a</div>
-  </div>
-</div>"""}
 
-<div class="insight">
-  <h3>Key Measurements</h3>
-  <ul>
-    <li>Inference per iteration: <strong>{m_inf_avg} ms</strong> Intel vs <strong>{a_inf_avg} ms</strong> AMD &mdash; <strong>{a_inf_sp}x</strong>.</li>
-    <li>End-to-end: <strong>{m_e2e} ms</strong> Intel vs <strong>{a_e2e:,.2f} ms</strong> AMD &mdash; <strong>{a_e2e_sp}x</strong>.</li>
-    <li>Aggregate compute: <strong>{round(m_total_sum / 1000, 1):,} s</strong> Intel vs <strong>{round(a_total_sum / 1000, 1):,} s</strong> AMD.</li>
-    {"" if not cc else f'<li>Cost: <strong>${cc_i_perimg:.8f}</strong>/img Intel vs <strong>${cc_a_perimg:.8f}</strong>/img AMD &mdash; <strong>{cc_savings}%</strong> lower.</li>'}
-  </ul>
-</div>
+
+
+
+
+
 
 <p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> Charts use geometric-mean normalization &mdash; 1.0x = &radic;(A&times;B).</p>
 
@@ -1459,68 +1220,34 @@ def generate_html_report(managed, standard, amd_results=None, batch_size=1,
     <div class="cw"><canvas id="s3_cost"></canvas></div>
     <div class="desc">EC2 amortised + 15% management fee + request charge, divided by images processed.</div>
   </div>
-  <div class="chart-box">
-    <h2>Per-Core Efficiency &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_percore"></canvas></div>
-    <div class="desc">Both platforms have {a_vcpu} vCPUs. Intel: {round(m_e2e / m_vcpu, 2)} ms/core. AMD: {round(a_e2e / a_vcpu, 2)} ms/core. Ratio: {a_e2e_sp}x.</div>
-  </div>
-</div>
 
-<h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
-<table>
-  <thead><tr><th>Metric</th><th>Intel (ms)</th><th>AMD (ms)</th><th>Speedup</th></tr></thead>
-  <tbody>
-{s3_table_rows}  </tbody>
-</table>
 
-<h3 class="sub-title">Aggregate Processing Totals</h3>
-<table>
-  <thead><tr><th>Metric</th><th>Intel</th><th>AMD</th><th>Speedup</th></tr></thead>
-  <tbody>
-    <tr><td>Sum of Lambda processing</td><td>{m_total_sum:,.1f} ms</td><td>{a_total_sum:,.1f} ms</td><td class="grn">{_sp(m_total_sum, a_total_sum)}x</td></tr>
-    <tr><td>Sum of inference time</td><td>{m_inf_sum:,.1f} ms</td><td>{a_inf_sum:,.1f} ms</td><td class="grn">{_sp(m_inf_sum, a_inf_sum)}x</td></tr>
-    <tr><td>Images processed</td><td>{len(managed):,}</td><td>{len(amd_results):,}</td><td>&mdash;</td></tr>
-  </tbody>
-</table>
 
-{"" if not cc else f"""<h3 class="sub-title">Compute Cost Comparison (USD)</h3>
-<table>
-  <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>
-  <tbody>
-    <tr><td>Total compute cost</td><td>${cc.get("intel_total", 0):.6f}</td><td>${cc.get("amd_total", 0):.6f}</td></tr>
-    <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>${cc.get("intel_instance_cost", 0):.6f}</td><td>${cc.get("amd_instance_cost", 0):.6f}</td></tr>
-    <tr><td>&nbsp;&nbsp;15% management fee</td><td>${cc.get("intel_mgmt_fee", 0):.6f}</td><td>${cc.get("amd_mgmt_fee", 0):.6f}</td></tr>
-    <tr><td>&nbsp;&nbsp;Request charge</td><td>${cc.get("intel_request_cost", 0):.6f}</td><td>${cc.get("amd_request_cost", 0):.6f}</td></tr>
-    <tr><td>Cost per image</td><td>${cc_i_perimg:.8f}</td><td>${cc_a_perimg:.8f}</td></tr>
-    <tr><td>Compute seconds</td><td>{cc.get("intel_compute_seconds", 0):.2f}</td><td>{cc.get("amd_compute_seconds", 0):.2f}</td></tr>
-    <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="grn" style="text-align:center">{cc_savings}% lower for Intel c7i</td></tr>
-  </tbody>
-</table>"""}'''}
 
 <!-- ================== PLATFORM CONFIGURATIONS ================== -->
 <div class="section-hdr"><h2>Platform Configurations</h2></div>
 
 <h3 class="sub-title">Hardware &amp; OS Configuration</h3>
 <table>
-  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th>{"<th>Managed (AMD c7a)</th>" if amd_results else ""}</tr></thead>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
-    <tr><td>CPU Model</td><td>{html.escape(str(m_cpu))}</td><td>{html.escape(str(s_cpu))}</td>{"<td>" + html.escape(str(a_cpu)) + "</td>" if amd_results else ""}</tr>
-    <tr><td>Allocated vCPUs</td><td>{m_vcpu}</td><td>{s_vcpu}</td>{"<td>" + str(a_vcpu) + "</td>" if amd_results else ""}</tr>
-    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td>{"<td>3.12</td>" if amd_results else ""}</tr>
+    <tr><td>CPU Model</td><td>{html.escape(str(m_cpu))}</td><td>{html.escape(str(s_cpu))}</td></tr>
+    <tr><td>Allocated vCPUs</td><td>{m_vcpu}</td><td>{s_vcpu}</td></tr>
+    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td></tr>
   </tbody>
 </table>
 
 <h3 class="sub-title">VM &amp; Lambda Configuration</h3>
 <table>
-  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th>{"<th>Managed (AMD c7a)</th>" if amd_results else ""}</tr></thead>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
-    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td>{"<td>c7a.xlarge</td>" if amd_results else ""}</tr>
-    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td>{"<td>Managed (dedicated EC2)</td>" if amd_results else ""}</tr>
-    <tr><td>Container Image</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">Custom Docker (ECR) &mdash; {html.escape(str(model))} {html.escape(str(precision))} via OpenVINO</td></tr>
-    <tr><td>Model Format</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">OpenVINO IR ({html.escape(str(precision))} quantized)</td></tr>
-    <tr><td>Batch Size</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">1 image per invocation</td></tr>
-    <tr><td>Images per Batch</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">{batch_size} images &times; {iterations} iterations = {batch_size * iterations:,} invocations per mode</td></tr>
-    <tr><td>Region</td><td colspan="{"3" if amd_results else "2"}" style="text-align:center">us-east-1</td></tr>
+    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td></tr>
+    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td></tr>
+    <tr><td>Container Image</td><td colspan="2" style="text-align:center">Custom Docker (ECR) &mdash; {html.escape(str(model))} {html.escape(str(precision))} via OpenVINO</td></tr>
+    <tr><td>Model Format</td><td colspan="2" style="text-align:center">OpenVINO IR ({html.escape(str(precision))} quantized)</td></tr>
+    <tr><td>Batch Size</td><td colspan="2" style="text-align:center">1 image per invocation</td></tr>
+    <tr><td>Images per Batch</td><td colspan="2" style="text-align:center">{batch_size} images &times; {iterations} iterations = {batch_size * iterations:,} invocations per mode</td></tr>
+    <tr><td>Region</td><td colspan="2" style="text-align:center">us-east-1</td></tr>
   </tbody>
 </table>
 
@@ -1612,15 +1339,6 @@ twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/{m_e2e}, 
 {"" if not cost else f"twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', {c_m_perimg}, {c_s_perimg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);"}
 twoBar('s1_percore', 'Managed ({m_vcpu} vCPU)', 'Standard ({s_vcpu} vCPU)', {m_e2e}/{m_vcpu}, {s_e2e}/{s_vcpu}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
 
-{"" if not amd_results else f"""/* Section 3: Intel vs AMD */
-twoBar('s3_inf_avg', 'Intel (c7i)', 'AMD (c7a)', {m_inf_avg}, {a_inf_avg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_inf_tot', 'Intel (c7i)', 'AMD (c7a)', {m_inf_tot}, {a_inf_tot}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_model', 'Intel (c7i)', 'AMD (c7a)', {m_model}, {a_model}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_io', 'Intel (c7i)', 'AMD (c7a)', {m_dl}+{m_ul}, {a_dl}+{a_ul}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_e2e', 'Intel (c7i)', 'AMD (c7a)', {m_e2e}, {a_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_throughput', 'Intel (c7i)', 'AMD (c7a)', 1000/{m_e2e}, 1000/{a_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
-{'' if not cc else f"twoBar('s3_cost', 'Intel (c7i)', 'AMD (c7a)', {cc_i_perimg}, {cc_a_perimg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);"}
-twoBar('s3_percore', 'Intel ({m_vcpu} vCPU)', 'AMD ({a_vcpu} vCPU)', {m_e2e}/{m_vcpu}, {a_e2e}/{a_vcpu}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);"""}
 
 {"" if not breakeven else f"""/* Break-Even chart */
 (function() {{
@@ -1704,14 +1422,6 @@ def main():
     parser.add_argument(
         "--instance-type", default="c7i.xlarge",
         help="EC2 instance type for managed-instance cost lookup (default: c7i.xlarge)",
-    )
-    parser.add_argument(
-        "--amd-hourly-rate", type=float, default=DEFAULT_AMD_MANAGED_HOURLY_RATE,
-        help=f"AMD managed instance hourly cost in USD (default: {DEFAULT_AMD_MANAGED_HOURLY_RATE})",
-    )
-    parser.add_argument(
-        "--amd-instance-type", default="c7a.xlarge",
-        help="AMD EC2 instance type for cost lookup (default: c7a.xlarge)",
     )
     args = parser.parse_args()
 

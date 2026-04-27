@@ -247,115 +247,11 @@ resource "aws_lambda_permission" "standard_allow_s3" {
 }
 
 ################################################################################
-# 3) AMD Managed Instance Lambda (AMD EPYC c7a) — via root module
-################################################################################
-
-module "amd_lambda_managed" {
-  source = "../../"
-  vpc_id = var.vpc_id
-
-  name              = "${var.name}-amd"
-  package_type      = "Image"
-  image_uri         = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
-
-  subnet_ids         = var.subnet_ids
-  security_group_ids = local.security_group_ids
-
-  lambda_timeout     = 300
-  lambda_memory_size = 4096
-
-  # Use AMD c7a instance types instead of Intel c7i
-  allowed_instance_types = [
-    "c7a.xlarge",
-    "c7a.2xlarge",
-    "c7a.4xlarge",
-    "c7a.8xlarge",
-    "c7a.12xlarge",
-    "c7a.16xlarge",
-    "c7a.24xlarge",
-    "c7a.48xlarge",
-  ]
-
-  # Reuse the S3 buckets created by the Intel module
-  create_s3_buckets       = false
-  create_s3_notification  = false
-
-  lambda_environment_variables = {
-    INPUT_BUCKET         = module.intel_lambda_managed.input_bucket_name
-    OUTPUT_BUCKET        = module.intel_lambda_managed.output_bucket_name
-    EXECUTION_MODE       = "amd"
-    INFERENCE_ITERATIONS = tostring(var.inference_iterations)
-    BATCH_SIZE           = tostring(var.batch_size)
-    NUM_INSTANCES        = tostring(var.num_instances)
-  }
-
-  tags = merge(var.tags, {
-    Owner       = var.owner_email
-    Terraform   = "true"
-    Environment = "dev"
-    Workload    = "resnet50-int8-classification"
-    Mode        = "amd-managed-instance"
-  })
-
-  depends_on = [null_resource.docker_build_push]
-}
-
-# --- IAM: Allow AMD Lambda to access shared S3 buckets ---
-
-resource "aws_iam_role_policy" "amd_s3" {
-  name = "${var.name}-amd-s3-policy"
-  role = module.amd_lambda_managed.lambda_role_name
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "ReadInputBucket"
-        Effect = "Allow"
-        Action = ["s3:GetObject", "s3:GetObjectVersion", "s3:ListBucket"]
-        Resource = [
-          module.intel_lambda_managed.input_bucket_arn,
-          "${module.intel_lambda_managed.input_bucket_arn}/*",
-        ]
-      },
-      {
-        Sid    = "WriteOutputBucket"
-        Effect = "Allow"
-        Action = ["s3:PutObject", "s3:PutObjectAcl"]
-        Resource = [
-          module.intel_lambda_managed.output_bucket_arn,
-          "${module.intel_lambda_managed.output_bucket_arn}/*",
-        ]
-      },
-    ]
-  })
-}
-
-# --- AMD Lambda Alias + S3 Permission ---
-
-resource "aws_lambda_alias" "amd_live" {
-  name             = "live"
-  function_name    = module.amd_lambda_managed.lambda_function_name
-  function_version = module.amd_lambda_managed.lambda_function_version
-}
-
-resource "aws_lambda_permission" "amd_allow_s3" {
-  statement_id   = "AllowS3Invoke"
-  action         = "lambda:InvokeFunction"
-  function_name  = module.amd_lambda_managed.lambda_function_name
-  qualifier      = aws_lambda_alias.amd_live.name
-  principal      = "s3.amazonaws.com"
-  source_arn     = module.intel_lambda_managed.input_bucket_arn
-  source_account = data.aws_caller_identity.current.account_id
-}
-
-################################################################################
 # Combined S3 Bucket Notification
 #
 # Overrides the module's single-function notification with a combined config
 # that routes uploads by key prefix:
 #   managed/*  → Intel Managed Instance Lambda alias
-#   amd/*      → AMD Managed Instance Lambda alias
 #   standard/* → Standard Serverless Lambda alias
 ################################################################################
 
@@ -363,7 +259,6 @@ resource "null_resource" "combined_s3_notification" {
   triggers = {
     bucket       = module.intel_lambda_managed.input_bucket_name
     managed_arn  = module.intel_lambda_managed.lambda_alias_arn
-    amd_arn      = aws_lambda_alias.amd_live.arn
     standard_arn = aws_lambda_alias.standard_live.arn
   }
 
@@ -374,33 +269,9 @@ resource "null_resource" "combined_s3_notification" {
       REGION="${data.aws_region.current.id}"
       BUCKET="${module.intel_lambda_managed.input_bucket_name}"
       MANAGED_ARN="${module.intel_lambda_managed.lambda_alias_arn}"
-      AMD_FUNC="${module.amd_lambda_managed.lambda_function_name}"
-      AMD_ALIAS="live"
-      AMD_ARN="${aws_lambda_alias.amd_live.arn}"
       STANDARD_FUNC="${aws_lambda_function.standard.function_name}"
       STANDARD_ALIAS="live"
       STANDARD_ARN="${aws_lambda_alias.standard_live.arn}"
-
-      # Wait for AMD Lambda version to become Active
-      echo "Waiting for AMD Lambda to become Active..."
-      for i in $(seq 1 40); do
-        STATE=$(aws lambda get-function --function-name "$AMD_FUNC" \
-                  --qualifier "$AMD_ALIAS" --region "$REGION" \
-                  --query Configuration.State --output text 2>&1)
-        echo "  Check $i: State=$STATE"
-        if [ "$STATE" = "Active" ]; then echo "AMD Lambda is Active"; break; fi
-        if [ "$STATE" = "Failed" ]; then
-          echo "Version failed, publishing new version..."
-          NEW_VER=$(aws lambda publish-version --function-name "$AMD_FUNC" \
-                      --region "$REGION" --query Version --output text 2>&1)
-          echo "Published version $NEW_VER"
-          aws lambda update-alias --function-name "$AMD_FUNC" \
-            --name "$AMD_ALIAS" --function-version "$NEW_VER" \
-            --region "$REGION" > /dev/null 2>&1
-          echo "Updated alias to version $NEW_VER"
-        fi
-        sleep 15
-      done
 
       # Wait for standard Lambda version to become Active
       echo "Waiting for standard Lambda to become Active..."
@@ -423,18 +294,13 @@ resource "null_resource" "combined_s3_notification" {
         sleep 15
       done
 
-      # Combined notification: managed/, amd/, standard/ prefixes → respective Lambdas
+      # Combined notification: managed/, standard/ prefixes → respective Lambdas
       CONFIG='{
         "LambdaFunctionConfigurations": [
           {
             "LambdaFunctionArn": "'"$MANAGED_ARN"'",
             "Events": ["s3:ObjectCreated:*"],
             "Filter": {"Key": {"FilterRules": [{"Name": "prefix", "Value": "managed/"}]}}
-          },
-          {
-            "LambdaFunctionArn": "'"$AMD_ARN"'",
-            "Events": ["s3:ObjectCreated:*"],
-            "Filter": {"Key": {"FilterRules": [{"Name": "prefix", "Value": "amd/"}]}}
           },
           {
             "LambdaFunctionArn": "'"$STANDARD_ARN"'",
@@ -462,9 +328,6 @@ resource "null_resource" "combined_s3_notification" {
 
   depends_on = [
     module.intel_lambda_managed,
-    module.amd_lambda_managed,
-    aws_lambda_permission.amd_allow_s3,
-    aws_lambda_alias.amd_live,
     aws_lambda_permission.standard_allow_s3,
     aws_lambda_alias.standard_live,
   ]

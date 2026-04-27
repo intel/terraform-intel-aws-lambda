@@ -18,25 +18,6 @@ output "capacity_provider_name" {
 }
 
 ################################################################################
-# AMD Managed Instance Lambda Outputs
-################################################################################
-
-output "amd_function_name" {
-  description = "Name of the AMD managed instance Lambda function."
-  value       = module.amd_lambda_managed.lambda_function_name
-}
-
-output "amd_function_arn" {
-  description = "ARN of the AMD managed instance Lambda function."
-  value       = module.amd_lambda_managed.lambda_function_arn
-}
-
-output "amd_capacity_provider_name" {
-  description = "Name of the AMD Lambda Capacity Provider (AMD EPYC c7a)."
-  value       = module.amd_lambda_managed.capacity_provider_name
-}
-
-################################################################################
 # Standard Lambda Outputs
 ################################################################################
 
@@ -64,12 +45,12 @@ output "ecr_repository_url" {
 ################################################################################
 
 output "input_bucket_name" {
-  description = "Name of the S3 input bucket. Upload to managed/, amd/, or standard/ prefix."
+  description = "Name of the S3 input bucket. Upload to managed/ or standard/ prefix."
   value       = module.intel_lambda_managed.input_bucket_name
 }
 
 output "output_bucket_name" {
-  description = "Name of the S3 output bucket. Results appear under results/managed/, results/amd/, and results/standard/."
+  description = "Name of the S3 output bucket. Results appear under results/managed/ and results/standard/."
   value       = module.intel_lambda_managed.output_bucket_name
 }
 
@@ -83,7 +64,4 @@ output "standard_alias_arn" {
   value       = aws_lambda_alias.standard_live.arn
 }
 
-output "amd_alias_arn" {
-  description = "ARN of the AMD managed Lambda alias used by S3 notification."
-  value       = aws_lambda_alias.amd_live.arn
-}
+
