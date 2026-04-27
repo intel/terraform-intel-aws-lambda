@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ResNet-50 v1.5 INT8 Benchmark — Intel vs Standard vs AMD</title>
+<title>ResNet-50 v1.5 INT8 Benchmark — Intel Managed vs Standard Serverless</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -62,7 +62,7 @@
 <header>
   <div class="container">
     <h1>ResNet-50 v1.5 INT8 Classification Benchmark</h1>
-    <p>Intel Managed Instance vs Standard Serverless + Intel vs AMD &mdash; 2026-04-07 16:23:49 UTC</p>
+    <p>Intel Managed Instance vs Standard Serverless &mdash; 2026-04-07 16:23:49 UTC</p>
     <p style="opacity:.65;font-size:.85rem">Model: ResNet-50 v1.5 (INT8, OpenVINO IR) | Batch Size: 4 | Instances: 4 | 10 iterations/image</p>
   </div>
 </header>
@@ -86,7 +86,7 @@
   <div class="card">
     <h3>CPU (Standard Serverless)</h3>
     <div class="val" style="font-size:.95rem">Intel Xeon @ 2.50 GHz</div>
-    <div class="sub">Standard Lambda &middot; 2 vCPUs</div>
+    <div class="sub">Standard Lambda</div>
   </div>
 </div>
 
@@ -282,200 +282,43 @@
   <div class="desc">Top 10 ImageNet classes predicted across 958 managed Lambda invocations. Bar width proportional to the most frequent class (alp, 95 images).</div>
 </div>
 
-<!-- ================== SECTION 3: INTEL vs AMD ================== -->
-<div class="section-hdr"><h2>Comparison 2: Intel Managed vs AMD Managed</h2></div>
 
-<div class="grid">
-  <div class="card">
-    <h3>Images Processed</h3>
-    <div class="val">5,065</div>
-    <div class="sub">2,525 Intel (c7i) &middot; 2,540 AMD (c7a)</div>
-  </div>
-  <div class="card">
-    <h3>Intel CPU</h3>
-    <div class="val" style="font-size:.95rem">Xeon Platinum 8488C</div>
-    <div class="sub">c7i.xlarge &middot; 4 vCPUs &middot; 8 GB</div>
-  </div>
-  <div class="card">
-    <h3>AMD CPU</h3>
-    <div class="val" style="font-size:.95rem">AMD EPYC</div>
-    <div class="sub">c7a.xlarge &middot; 4 vCPUs &middot; 8 GB</div>
-  </div>
-</div>
-
-<div class="grid">
-  <div class="card">
-    <h3>Inference Latency Ratio</h3>
-    <div class="val grn">4.39x</div>
-    <div class="sub"><span class="badge badge-m">69.41 ms</span> Intel vs <span class="badge badge-a">304.92 ms</span> AMD</div>
-  </div>
-  <div class="card">
-    <h3>End-to-End Latency Ratio</h3>
-    <div class="val grn">3.85x</div>
-    <div class="sub"><span class="badge badge-m">852.52 ms</span> Intel vs <span class="badge badge-a">3,278.58 ms</span> AMD</div>
-  </div>
-  <div class="card">
-    <h3>Cost Savings</h3>
-    <div class="val grn">77.5%</div>
-    <div class="sub">$0.00004881/img Intel vs $0.00021519/img AMD</div>
-  </div>
-</div>
-
-<div class="grid">
-  <div class="card">
-    <h3>Intel Cost / Image</h3>
-    <div class="val" style="color:var(--blue)">$0.00004881</div>
-    <div class="sub">EC2 c7i + 15% fee + requests &middot; Total: $0.123249</div>
-  </div>
-  <div class="card">
-    <h3>AMD Cost / Image</h3>
-    <div class="val" style="color:var(--red)">$0.00021519</div>
-    <div class="sub">EC2 c7a + 15% fee + requests &middot; Total: $0.546594</div>
-  </div>
-  <div class="card">
-    <h3>Cost Difference</h3>
-    <div class="val grn">77.5%</div>
-    <div class="sub">Intel c7i cost per image is 77.5% lower than AMD c7a</div>
-  </div>
-</div>
-
-<div class="insight">
-  <h3>Key Measurements</h3>
-  <ul>
-    <li>Inference per iteration: <strong>69.41 ms</strong> Intel vs <strong>304.92 ms</strong> AMD &mdash; <strong>4.39x</strong>.</li>
-    <li>End-to-end: <strong>852.52 ms</strong> Intel vs <strong>3,278.58 ms</strong> AMD &mdash; <strong>3.85x</strong>.</li>
-    <li>Aggregate compute: <strong>2,152.6 s</strong> Intel vs <strong>8,327.6 s</strong> AMD.</li>
-    <li>Cost: <strong>$0.00004881</strong>/img Intel vs <strong>$0.00021519</strong>/img AMD &mdash; <strong>77.5%</strong> lower.</li>
-  </ul>
-</div>
-
-<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> Charts use geometric-mean normalization &mdash; 1.0x = &radic;(A&times;B).</p>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_inf_avg"></canvas></div>
-    <div class="desc">Average single forward pass through ResNet-50. Both platforms run identical OpenVINO INT8 model with 10 iterations per image.</div>
-  </div>
-  <div class="chart-box">
-    <h2>Inference Latency (total) &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_inf_tot"></canvas></div>
-    <div class="desc">Cumulative inference time across all 10 iterations per image.</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>Model Load &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_model"></canvas></div>
-    <div class="desc">OpenVINO IR model loading and compilation. Both platforms cache across warm invocations.</div>
-  </div>
-  <div class="chart-box">
-    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_io"></canvas></div>
-    <div class="desc">S3 download + upload time. Both on identical managed instance networking.</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>End-to-End Latency &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_e2e"></canvas></div>
-    <div class="desc">Total wall-clock time per image, all stages combined.</div>
-  </div>
-  <div class="chart-box">
-    <h2>Throughput &#9650; Higher is better</h2>
-    <div class="cw"><canvas id="s3_throughput"></canvas></div>
-    <div class="desc">Images per second per Lambda instance (1000 / E2E_ms).</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>Cost per Image &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_cost"></canvas></div>
-    <div class="desc">EC2 amortised + 15% management fee + request charge, divided by images processed.</div>
-  </div>
-  <div class="chart-box">
-    <h2>Per-Core Efficiency &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_percore"></canvas></div>
-    <div class="desc">Both platforms have 4 vCPUs, so per-core values are E2E / 4. Intel: 213.13 ms/core. AMD: 819.65 ms/core. Ratio: 3.85x.</div>
-  </div>
-</div>
-
-<h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
-<table>
-  <thead><tr><th>Metric</th><th>Intel (ms)</th><th>AMD (ms)</th><th>Speedup</th></tr></thead>
-  <tbody>
-    <tr><td>Inference (avg/iter)</td><td>69.41</td><td>304.92</td><td class="grn">4.39x</td></tr>
-    <tr><td>Inference (total)</td><td>724.16</td><td>3,128.93</td><td class="grn">4.32x</td></tr>
-    <tr><td>Preprocessing</td><td>3.57</td><td>2.60</td><td style="color:var(--red)">0.73x</td></tr>
-    <tr><td>Model Load</td><td>2.30</td><td>4.41</td><td class="grn">1.92x</td></tr>
-    <tr><td>Download</td><td>75.02</td><td>85.78</td><td class="grn">1.14x</td></tr>
-    <tr><td>Upload</td><td>47.46</td><td>56.86</td><td class="grn">1.20x</td></tr>
-    <tr style="font-weight:600"><td>End-to-End Total</td><td>852.52</td><td>3,278.58</td><td class="grn">3.85x</td></tr>
-  </tbody>
-</table>
-
-<h3 class="sub-title">Aggregate Processing Totals</h3>
-<table>
-  <thead><tr><th>Metric</th><th>Intel</th><th>AMD</th><th>Speedup</th></tr></thead>
-  <tbody>
-    <tr><td>Sum of Lambda processing</td><td>2,152,611.2 ms</td><td>8,327,584.0 ms</td><td class="grn">3.87x</td></tr>
-    <tr><td>Sum of inference time</td><td>1,828,510.7 ms</td><td>7,947,471.6 ms</td><td class="grn">4.35x</td></tr>
-    <tr><td>Images processed</td><td>2,525</td><td>2,540</td><td>&mdash;</td></tr>
-  </tbody>
-</table>
-
-<h3 class="sub-title">Compute Cost Comparison (USD)</h3>
-<table>
-  <thead><tr><th>Metric</th><th>Intel (c7i)</th><th>AMD (c7a)</th></tr></thead>
-  <tbody>
-    <tr><td>Total compute cost</td><td>$0.123249</td><td>$0.546594</td></tr>
-    <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>$0.106734</td><td>$0.474857</td></tr>
-    <tr><td>&nbsp;&nbsp;15% management fee</td><td>$0.016010</td><td>$0.071229</td></tr>
-    <tr><td>&nbsp;&nbsp;Request charge</td><td>$0.000505</td><td>$0.000508</td></tr>
-    <tr><td>Cost per image</td><td>$0.00004881</td><td>$0.00021519</td></tr>
-    <tr><td>Compute seconds</td><td>2,152.61</td><td>8,327.58</td></tr>
-    <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="grn" style="text-align:center">77.5% lower for Intel c7i</td></tr>
-  </tbody>
-</table>
 
 <!-- ================== PLATFORM CONFIGURATIONS ================== -->
 <div class="section-hdr"><h2>Platform Configurations</h2></div>
 
 <h3 class="sub-title">Hardware &amp; OS Configuration</h3>
 <table>
-  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th><th>Managed (AMD c7a)</th></tr></thead>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
-    <tr><td>CPU Model</td><td>Intel Xeon Platinum 8488C</td><td>Intel Xeon @ 2.50 GHz</td><td>AMD EPYC 9R14</td></tr>
-    <tr><td>Architecture</td><td>x86_64 (Sapphire Rapids)</td><td>x86_64</td><td>x86_64 (Genoa)</td></tr>
-    <tr><td>ISA Extensions</td><td>AVX-512, VNNI, AMX</td><td>AVX-512 (varies)</td><td>AVX-512</td></tr>
-    <tr><td>Allocated vCPUs</td><td>4</td><td>2</td><td>4</td></tr>
-    <tr><td>Memory</td><td>8 GB (instance)</td><td>10,240 MB (Lambda)</td><td>8 GB (instance)</td></tr>
-    <tr><td>Operating System</td><td>Amazon Linux 2023</td><td>Amazon Linux 2 (Lambda)</td><td>Amazon Linux 2023</td></tr>
-    <tr><td>Kernel</td><td>6.1 (AL2023 default)</td><td>Lambda managed</td><td>6.1 (AL2023 default)</td></tr>
-    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td><td>3.12</td></tr>
+    <tr><td>CPU Model</td><td>Intel Xeon Platinum 8488C</td><td>Intel Xeon @ 2.50 GHz</td></tr>
+    <tr><td>Architecture</td><td>x86_64 (Sapphire Rapids)</td><td>x86_64</td></tr>
+    <tr><td>ISA Extensions</td><td>AVX-512, VNNI, AMX</td><td>AVX-512 (varies)</td></tr>
+    <tr><td>Allocated vCPUs</td><td>4</td><td>2</td></tr>
+    <tr><td>Memory</td><td>8 GB (instance)</td><td>10,240 MB (Lambda)</td></tr>
+    <tr><td>Operating System</td><td>Amazon Linux 2023</td><td>Amazon Linux 2 (Lambda)</td></tr>
+    <tr><td>Kernel</td><td>6.1 (AL2023 default)</td><td>Lambda managed</td></tr>
+    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td></tr>
   </tbody>
 </table>
 
 <h3 class="sub-title">VM &amp; Lambda Configuration</h3>
 <table>
-  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th><th>Managed (AMD c7a)</th></tr></thead>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
-    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td><td>c7a.xlarge</td></tr>
-    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td><td>Managed (dedicated EC2)</td></tr>
-    <tr><td>Compute Pricing</td><td>$0.1785/hr + 15% fee</td><td>$0.0000000167/GB-sec</td><td>$0.1542/hr + 15% fee</td></tr>
-    <tr><td>Request Pricing</td><td>$0.20 per 1M requests</td><td>$0.20 per 1M requests</td><td>$0.20 per 1M requests</td></tr>
-    <tr><td>Lambda Memory</td><td>10,240 MB</td><td>10,240 MB</td><td>10,240 MB</td></tr>
-    <tr><td>Lambda Timeout</td><td>120 s</td><td>120 s</td><td>120 s</td></tr>
-    <tr><td>Ephemeral Storage</td><td>512 MB</td><td>512 MB</td><td>512 MB</td></tr>
-    <tr><td>Container Image</td><td colspan="3" style="text-align:center">Custom Docker (ECR) &mdash; ResNet-50 v1.5 INT8 via OpenVINO</td></tr>
-    <tr><td>Model Format</td><td colspan="3" style="text-align:center">OpenVINO IR (INT8 quantized)</td></tr>
-    <tr><td>Batch Size</td><td colspan="3" style="text-align:center">1 image per invocation</td></tr>
-    <tr><td>Images per Batch</td><td colspan="3" style="text-align:center">508 images &times; 5 iterations = 2,540 invocations per mode</td></tr>
-    <tr><td>Input Source</td><td colspan="3" style="text-align:center">S3 bucket (ImageNet validation subset, 224&times;224 JPEG)</td></tr>
-    <tr><td>Region</td><td colspan="3" style="text-align:center">us-east-1</td></tr>
+    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td></tr>
+    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td></tr>
+    <tr><td>Compute Pricing</td><td>$0.1785/hr + 15% fee</td><td>$0.0000000167/GB-sec</td></tr>
+    <tr><td>Request Pricing</td><td>$0.20 per 1M requests</td><td>$0.20 per 1M requests</td></tr>
+    <tr><td>Lambda Memory</td><td>10,240 MB</td><td>10,240 MB</td></tr>
+    <tr><td>Lambda Timeout</td><td>120 s</td><td>120 s</td></tr>
+    <tr><td>Ephemeral Storage</td><td>512 MB</td><td>512 MB</td></tr>
+    <tr><td>Container Image</td><td colspan="2" style="text-align:center">Custom Docker (ECR) &mdash; ResNet-50 v1.5 INT8 via OpenVINO</td></tr>
+    <tr><td>Model Format</td><td colspan="2" style="text-align:center">OpenVINO IR (INT8 quantized)</td></tr>
+    <tr><td>Batch Size</td><td colspan="2" style="text-align:center">1 image per invocation</td></tr>
+    <tr><td>Images per Batch</td><td colspan="2" style="text-align:center">508 images &times; 5 iterations = 2,540 invocations per mode</td></tr>
+    <tr><td>Input Source</td><td colspan="2" style="text-align:center">S3 bucket (ImageNet validation subset, 224&times;224 JPEG)</td></tr>
+    <tr><td>Region</td><td colspan="2" style="text-align:center">us-east-1</td></tr>
   </tbody>
 </table>
 
@@ -573,16 +416,6 @@ twoBar('s1_e2e', 'Managed (Intel)', 'Standard Serverless', 852.52, 9801.40, BLUE
 twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/852.52, 1000/9801.40, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
 twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', 0.00004881, 0.00065363, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);
 twoBar('s1_percore', 'Managed (4 vCPU)', 'Standard (2 vCPU)', 852.52/4, 9801.40/2, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-
-/* ─── SECTION 3: Intel vs AMD (no preprocessing — AMD marginally faster, not meaningful) ─── */
-twoBar('s3_inf_avg', 'Intel (c7i)', 'AMD (c7a)', 69.41, 304.92, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_inf_tot', 'Intel (c7i)', 'AMD (c7a)', 724.16, 3128.93, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_model', 'Intel (c7i)', 'AMD (c7a)', 2.30, 4.41, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_io', 'Intel (c7i)', 'AMD (c7a)', 75.02+47.46, 85.78+56.86, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_e2e', 'Intel (c7i)', 'AMD (c7a)', 852.52, 3278.58, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s3_throughput', 'Intel (c7i)', 'AMD (c7a)', 1000/852.52, 1000/3278.58, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
-twoBar('s3_cost', 'Intel (c7i)', 'AMD (c7a)', 0.00004881, 0.00021519, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);
-twoBar('s3_percore', 'Intel (4 vCPU)', 'AMD (4 vCPU)', 852.52/4, 3278.58/4, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
 
 /* ─── SECTION 2: Break-Even ─── */
 (function() {
