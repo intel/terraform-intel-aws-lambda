@@ -973,7 +973,6 @@ def generate_html_report(managed, standard, batch_size=1,
 <div class="container">
 
 <!-- ================== SECTION 1 ================== -->
-<div class="section-hdr"><h2>Comparison 1: Intel Managed Instance vs Standard Serverless</h2></div>
 
 <div class="grid">
   <div class="card">
@@ -1039,7 +1038,7 @@ def generate_html_report(managed, standard, batch_size=1,
   </ul>
 </div>
 
-<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> All charts below are normalized with the <strong>Managed instance = 1.0x</strong> as the reference baseline. Standard-serverless bars are shown as their raw ratio relative to managed (e.g. 2.0x latency = twice as slow; 0.5x throughput = half as fast).</p>
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> These charts show how much faster (or cheaper) the Managed Intel deployment is relative to Standard Serverless. <strong>Standard Serverless = 1.0x</strong> is the reference baseline; the Managed bar is its ratio against Standard. For latency and cost (lower is better), a Managed value below 1.0x means Managed is that much faster/cheaper. For throughput (higher is better), a Managed value above 1.0x means Managed processes that many times more images per second.</p>
 
 <!-- Individual metric charts: 2 per row -->
 <div class="chart-row">
@@ -1064,7 +1063,7 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="chart-box">
     <h2>End-to-End Latency &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_e2e"></canvas></div>
-    <div class="desc">Total wall-clock time from receiving the Lambda event to returning the response. Includes all stages: download, preprocess, model load, inference, upload.</div>
+    <div class="desc">Total elapsed time per image, from when the Lambda function receives the event to when it returns the response. Includes every stage end-to-end: download, preprocess, model load, inference, and upload.</div>
   </div>
 </div>
 
@@ -1180,12 +1179,14 @@ var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.85)';
 var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
 var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 
-/* Geometric-mean normalization: 1.0x = sqrt(A*B) */
-/* Normalization: 'geomean' (1.0x = sqrt(A*B)) or 'managed' (A = 1.0x baseline). */
-function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt, baselineMode) {{
+/* Normalization: 'standard' (A = 1.0x baseline), 'managed' (B = 1.0x), or 'geomean' (1.0x = sqrt(A*B)). */
+function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt, baselineMode, yMaxOverride) {{
   baselineMode = baselineMode || 'geomean';
   var normA, normB;
-  if (baselineMode === 'managed') {{
+  if (baselineMode === 'standard') {{
+    normA = 1.0;
+    normB = valA !== 0 ? +(valB / valA).toFixed(3) : 0;
+  }} else if (baselineMode === 'managed') {{
     normB = 1.0;
     normA = valB !== 0 ? +(valA / valB).toFixed(3) : 0;
   }} else {{
@@ -1193,17 +1194,14 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
     normA = gm !== 0 ? +(valA / gm).toFixed(3) : 0;
     normB = gm !== 0 ? +(valB / gm).toFixed(3) : 0;
   }}
-  var ratio, ratioStr;
-  if (unit === 'img/sec') {{
-    ratio = valA !== 0 ? valB / valA : 0;
-    ratioStr = ratio.toFixed(2) + 'x throughput';
-  }} else {{
-    ratio = valB !== 0 ? valA / valB : 0;
-    ratioStr = ratio.toFixed(2) + 'x faster';
-  }}
   var vals = [normA, normB];
-  var yMax = Math.max.apply(null, vals) * 1.25;
-  if (yMax < 1.5) yMax = 1.5;
+  var yMax;
+  if (typeof yMaxOverride === 'number' && yMaxOverride > 0) {{
+    yMax = yMaxOverride;
+  }} else {{
+    yMax = Math.max.apply(null, vals) * 1.25;
+    if (yMax < 1.5) yMax = 1.5;
+  }}
   var plugin = {{
     id: 'vl_' + id,
     afterDatasetsDraw: function(chart) {{
@@ -1216,7 +1214,7 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
         ctx.fillText(fmt(raw), bar.x, bar.y - 20);
         ctx.fillStyle = '#28A745';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(norm.toFixed(2) + 'x', bar.x, bar.y - 6);
+        ctx.fillText(norm.toFixed(2), bar.x, bar.y - 6);
         ctx.font = 'bold 11px sans-serif';
       }});
       ctx.restore();
@@ -1239,13 +1237,12 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
       responsive: true, maintainAspectRatio: false,
       plugins: {{
         legend: {{ display: false }},
-        tooltip: {{ callbacks: {{ label: function(c) {{ var raw = [valA,valB][c.dataIndex]; return fmt(raw) + ' (' + c.parsed.y.toFixed(2) + 'x)'; }} }} }},
-        subtitle: {{ display: true, text: ratioStr, font: {{ size: 13, weight: 'bold' }}, color: '#28A745', padding: {{ bottom: 4 }} }},
-        annotation: {{ annotations: {{ base: {{ type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: {{ display: true, content: '1.0x', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: {{ size: 9 }} }} }} }} }}
+        tooltip: {{ callbacks: {{ label: function(c) {{ var raw = [valA,valB][c.dataIndex]; return fmt(raw) + ' (' + c.parsed.y.toFixed(2) + ')'; }} }} }},
+        annotation: {{ annotations: {{ base: {{ type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: {{ display: true, content: '1.0', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: {{ size: 9 }} }} }} }} }}
       }},
       scales: {{
         x: {{ grid: {{ display: false }} }},
-        y: {{ min: 0, max: yMax, title: {{ display: true, text: baselineMode === 'managed' ? 'Normalized (Managed = 1.0x)' : 'Normalized (1.0x = geometric mean)', font: {{ weight: 'bold', size: 11 }} }}, ticks: {{ callback: function(v) {{ return v.toFixed(1) + 'x'; }} }} }}
+        y: {{ min: 0, max: yMax, title: {{ display: true, text: baselineMode === 'standard' ? 'Normalized (Standard Serverless = 1.0)' : (baselineMode === 'managed' ? 'Normalized (Managed = 1.0)' : 'Normalized (1.0 = geometric mean)'), font: {{ weight: 'bold', size: 11 }} }}, ticks: {{ callback: function(v) {{ return v.toFixed(1); }} }} }}
       }}
     }},
     plugins: [plugin]
@@ -1256,13 +1253,13 @@ var fmtMs = function(v) {{ return v.toLocaleString(undefined, {{maximumFractionD
 var fmtSec = function(v) {{ return v.toFixed(2) + ' img/s'; }};
 var fmtUsd = function(v) {{ return '$' + v.toFixed(8); }};
 
-/* Section 1: Managed vs Standard (Managed = 1.0x baseline; Standard on left, Managed on right) */
-twoBar('s1_inf_avg', 'Standard Serverless', 'Managed (Intel)', {s_inf_avg}, {m_inf_avg}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
-twoBar('s1_inf_tot', 'Standard Serverless', 'Managed (Intel)', {s_inf_tot}, {m_inf_tot}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
-twoBar('s1_model', 'Standard Serverless', 'Managed (Intel)', {s_model}, {m_model}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
-twoBar('s1_e2e', 'Standard Serverless', 'Managed (Intel)', {s_e2e}, {m_e2e}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
-twoBar('s1_throughput', 'Standard Serverless', 'Managed (Intel)', 1000/{s_e2e}, 1000/{m_e2e}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'img/sec', fmtSec, 'managed');
-{"" if not cost else f"twoBar('s1_cost', 'Standard Serverless', 'Managed (Intel)', {c_s_perimg}, {c_m_perimg}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'USD', fmtUsd, 'managed');"}
+/* Section 1: Managed vs Standard (Standard Serverless = 1.0x baseline; Standard on left, Managed on right) */
+twoBar('s1_inf_avg', 'Standard Serverless', 'Managed (Intel)', {s_inf_avg}, {m_inf_avg}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_inf_tot', 'Standard Serverless', 'Managed (Intel)', {s_inf_tot}, {m_inf_tot}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_model', 'Standard Serverless', 'Managed (Intel)', {s_model}, {m_model}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_e2e', 'Standard Serverless', 'Managed (Intel)', {s_e2e}, {m_e2e}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_throughput', 'Standard Serverless', 'Managed (Intel)', 1000/{s_e2e}, 1000/{m_e2e}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'img/sec', fmtSec, 'standard');
+{"" if not cost else f"twoBar('s1_cost', 'Standard Serverless', 'Managed (Intel)', {c_s_perimg}, {c_m_perimg}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'USD', fmtUsd, 'standard', 1.2);"}
 </script>
 </body>
 </html>"""
