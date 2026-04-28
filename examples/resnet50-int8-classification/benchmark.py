@@ -1338,9 +1338,14 @@ twoBar('s1_e2e', 'Managed (Intel)', 'Standard Serverless', {m_e2e}, {s_e2e}, BLU
 twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/{m_e2e}, 1000/{s_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
 {"" if not cost else f"twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', {c_m_perimg}, {c_s_perimg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);"}
 twoBar('s1_percore', 'Managed ({m_vcpu} vCPU)', 'Standard ({s_vcpu} vCPU)', {m_e2e}/{m_vcpu}, {s_e2e}/{s_vcpu}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+</script>
+</body>
+</html>"""
 
-
-{"" if not breakeven else f"""/* Break-Even chart */
+    # Add break-even chart JavaScript if needed
+    if breakeven:
+        breakeven_js = f"""
+/* Break-Even chart */
 (function() {{
   var pts = [];
   for (var n = 0; n <= 5000; n += 100) {{
@@ -1368,14 +1373,15 @@ twoBar('s1_percore', 'Managed ({m_vcpu} vCPU)', 'Standard ({s_vcpu} vCPU)', {m_e
       }}
     }}
   }});
-}})();"""}
-</script>
-</body>
-</html>"""
+}})();
+"""
+        # Insert the JavaScript before the closing script tag
+        report_html = report_html.replace("</script>", breakeven_js + "</script>")
 
     with open(report_path, "w", encoding="utf-8") as f:
         f.write(report_html)
     print(f"\n  HTML report saved to: {report_path}")
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
