@@ -982,14 +982,14 @@ def generate_html_report(managed, standard, batch_size=1,
     <div class="sub">{len(managed):,} managed &middot; {len(standard):,} standard &middot; {batch_size}/batch &middot; {iterations} iterations</div>
   </div>
   <div class="card">
+    <h3>CPU (Standard Serverless)</h3>
+    <div class="val" style="font-size:.95rem">{html.escape(str(s_cpu))}</div>
+    <div class="sub">Standard Lambda</div>
+  </div>
+  <div class="card">
     <h3>CPU (Managed)</h3>
     <div class="val" style="font-size:.95rem">{html.escape(str(m_cpu))}</div>
     <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; 8 GB</div>
-  </div>
-  <div class="card">
-    <h3>CPU (Standard Serverless)</h3>
-    <div class="val" style="font-size:.95rem">{html.escape(str(s_cpu))}</div>
-    <div class="sub">Standard Lambda &middot; {s_vcpu} vCPUs</div>
   </div>
 </div>
 
@@ -1039,7 +1039,7 @@ def generate_html_report(managed, standard, batch_size=1,
   </ul>
 </div>
 
-<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> All charts below use geometric-mean normalization &mdash; the 1.0x baseline equals &radic;(A&times;B), so neither configuration is privileged as the reference.</p>
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> All charts below are normalized with the <strong>Managed instance = 1.0x</strong> as the reference baseline. Standard-serverless bars are shown as their raw ratio relative to managed (e.g. 2.0x latency = twice as slow; 0.5x throughput = half as fast).</p>
 
 <!-- Individual metric charts: 2 per row -->
 <div class="chart-row">
@@ -1057,22 +1057,9 @@ def generate_html_report(managed, standard, batch_size=1,
 
 <div class="chart-row">
   <div class="chart-box">
-    <h2>Preprocessing &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s1_preproc"></canvas></div>
-    <div class="desc">Time to decode, resize, and normalize the input image before inference. Includes JPEG decode and tensor conversion.</div>
-  </div>
-  <div class="chart-box">
     <h2>Model Load &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_model"></canvas></div>
     <div class="desc">Time to load the OpenVINO IR model into memory and compile it for the target device. Managed instances cache the model across invocations.</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s1_io"></canvas></div>
-    <div class="desc">Combined time to download the source image from S3 and upload the result back. Reflects network latency and S3 throughput.</div>
   </div>
   <div class="chart-box">
     <h2>End-to-End Latency &#9660; Lower is better</h2>
@@ -1090,14 +1077,8 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="chart-box">
     <h2>Cost per Image &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_cost"></canvas></div>
-    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge.</div>
+    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> {len(managed):,} managed images were processed using a total of <strong>{cost.get("managed_compute_seconds", 0):,.1f} seconds ({cost.get("managed_compute_seconds", 0)/3600:.2f} hours) of cumulative EC2 instance runtime</strong> (sum of per-invocation Lambda durations on the managed instance), and {len(standard):,} standard images were processed using a total of <strong>{cost.get("serverless_gb_seconds", 0):,.1f} GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
   </div>
-</div>
-
-<div class="chart-box">
-  <h2>Per-Core Efficiency (vCPU-Normalized) &#9660; Lower is better</h2>
-  <div class="cw"><canvas id="s1_percore"></canvas></div>
-  <div class="desc">End-to-end latency divided by allocated vCPU count. Managed: {m_e2e} ms / {m_vcpu} vCPU = {round(m_e2e / m_vcpu, 2)} ms/core. Standard: {s_e2e:,.2f} ms / {s_vcpu} vCPU = {round(s_e2e / s_vcpu, 2):,.2f} ms/core.</div>
 </div>
 
 <!-- Tables -->
@@ -1163,67 +1144,6 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="desc">Top 10 ImageNet classes predicted across {len(managed):,} managed Lambda invocations. Bar width proportional to the most frequent class ({html.escape(top_preds_sorted[0][0])}, {top_preds_sorted[0][1]} images).</div>
 </div>'''}
 
-
-
-
-
-
-
-
-
-
-
-<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> Charts use geometric-mean normalization &mdash; 1.0x = &radic;(A&times;B).</p>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_inf_avg"></canvas></div>
-    <div class="desc">Average single forward pass through ResNet-50. Both platforms run identical OpenVINO INT8 model with {iters} iterations per image.</div>
-  </div>
-  <div class="chart-box">
-    <h2>Inference Latency (total) &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_inf_tot"></canvas></div>
-    <div class="desc">Cumulative inference time across all {iters} iterations per image.</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>Model Load &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_model"></canvas></div>
-    <div class="desc">OpenVINO IR model loading and compilation. Both platforms cache across warm invocations.</div>
-  </div>
-  <div class="chart-box">
-    <h2>I/O (Download + Upload) &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_io"></canvas></div>
-    <div class="desc">S3 download + upload time. Both on identical managed instance networking.</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>End-to-End Latency &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_e2e"></canvas></div>
-    <div class="desc">Total wall-clock time per image, all stages combined.</div>
-  </div>
-  <div class="chart-box">
-    <h2>Throughput &#9650; Higher is better</h2>
-    <div class="cw"><canvas id="s3_throughput"></canvas></div>
-    <div class="desc">Images per second per Lambda instance (1000 / E2E_ms).</div>
-  </div>
-</div>
-
-<div class="chart-row">
-  <div class="chart-box">
-    <h2>Cost per Image &#9660; Lower is better</h2>
-    <div class="cw"><canvas id="s3_cost"></canvas></div>
-    <div class="desc">EC2 amortised + 15% management fee + request charge, divided by images processed.</div>
-  </div>
-
-
-
-
 <!-- ================== PLATFORM CONFIGURATIONS ================== -->
 <div class="section-hdr"><h2>Platform Configurations</h2></div>
 
@@ -1261,16 +1181,24 @@ var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
 var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 
 /* Geometric-mean normalization: 1.0x = sqrt(A*B) */
-function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt) {{
-  var gm = Math.sqrt(valA * valB);
-  var normA = gm !== 0 ? +(valA / gm).toFixed(3) : 0;
-  var normB = gm !== 0 ? +(valB / gm).toFixed(3) : 0;
+/* Normalization: 'geomean' (1.0x = sqrt(A*B)) or 'managed' (A = 1.0x baseline). */
+function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt, baselineMode) {{
+  baselineMode = baselineMode || 'geomean';
+  var normA, normB;
+  if (baselineMode === 'managed') {{
+    normB = 1.0;
+    normA = valB !== 0 ? +(valA / valB).toFixed(3) : 0;
+  }} else {{
+    var gm = Math.sqrt(valA * valB);
+    normA = gm !== 0 ? +(valA / gm).toFixed(3) : 0;
+    normB = gm !== 0 ? +(valB / gm).toFixed(3) : 0;
+  }}
   var ratio, ratioStr;
   if (unit === 'img/sec') {{
-    ratio = valB !== 0 ? valA / valB : 0;
+    ratio = valA !== 0 ? valB / valA : 0;
     ratioStr = ratio.toFixed(2) + 'x throughput';
   }} else {{
-    ratio = valA !== 0 ? valB / valA : 0;
+    ratio = valB !== 0 ? valA / valB : 0;
     ratioStr = ratio.toFixed(2) + 'x faster';
   }}
   var vals = [normA, normB];
@@ -1317,7 +1245,7 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt)
       }},
       scales: {{
         x: {{ grid: {{ display: false }} }},
-        y: {{ min: 0, max: yMax, title: {{ display: true, text: 'Normalized (1.0x = geometric mean)', font: {{ weight: 'bold', size: 11 }} }}, ticks: {{ callback: function(v) {{ return v.toFixed(1) + 'x'; }} }} }}
+        y: {{ min: 0, max: yMax, title: {{ display: true, text: baselineMode === 'managed' ? 'Normalized (Managed = 1.0x)' : 'Normalized (1.0x = geometric mean)', font: {{ weight: 'bold', size: 11 }} }}, ticks: {{ callback: function(v) {{ return v.toFixed(1) + 'x'; }} }} }}
       }}
     }},
     plugins: [plugin]
@@ -1328,16 +1256,13 @@ var fmtMs = function(v) {{ return v.toLocaleString(undefined, {{maximumFractionD
 var fmtSec = function(v) {{ return v.toFixed(2) + ' img/s'; }};
 var fmtUsd = function(v) {{ return '$' + v.toFixed(8); }};
 
-/* Section 1: Managed vs Standard */
-twoBar('s1_inf_avg', 'Managed (Intel)', 'Standard Serverless', {m_inf_avg}, {s_inf_avg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s1_inf_tot', 'Managed (Intel)', 'Standard Serverless', {m_inf_tot}, {s_inf_tot}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s1_preproc', 'Managed (Intel)', 'Standard Serverless', {m_preproc}, {s_preproc}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s1_model', 'Managed (Intel)', 'Standard Serverless', {m_model}, {s_model}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s1_io', 'Managed (Intel)', 'Standard Serverless', {m_dl}+{m_ul}, {s_dl}+{s_ul}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s1_e2e', 'Managed (Intel)', 'Standard Serverless', {m_e2e}, {s_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
-twoBar('s1_throughput', 'Managed (Intel)', 'Standard Serverless', 1000/{m_e2e}, 1000/{s_e2e}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'img/sec', fmtSec);
-{"" if not cost else f"twoBar('s1_cost', 'Managed (Intel)', 'Standard Serverless', {c_m_perimg}, {c_s_perimg}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'USD', fmtUsd);"}
-twoBar('s1_percore', 'Managed ({m_vcpu} vCPU)', 'Standard ({s_vcpu} vCPU)', {m_e2e}/{m_vcpu}, {s_e2e}/{s_vcpu}, BLUE, BLUE_BG, BLUE2, BLUE2_BG, 'ms', fmtMs);
+/* Section 1: Managed vs Standard (Managed = 1.0x baseline; Standard on left, Managed on right) */
+twoBar('s1_inf_avg', 'Standard Serverless', 'Managed (Intel)', {s_inf_avg}, {m_inf_avg}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
+twoBar('s1_inf_tot', 'Standard Serverless', 'Managed (Intel)', {s_inf_tot}, {m_inf_tot}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
+twoBar('s1_model', 'Standard Serverless', 'Managed (Intel)', {s_model}, {m_model}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
+twoBar('s1_e2e', 'Standard Serverless', 'Managed (Intel)', {s_e2e}, {m_e2e}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'managed');
+twoBar('s1_throughput', 'Standard Serverless', 'Managed (Intel)', 1000/{s_e2e}, 1000/{m_e2e}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'img/sec', fmtSec, 'managed');
+{"" if not cost else f"twoBar('s1_cost', 'Standard Serverless', 'Managed (Intel)', {c_s_perimg}, {c_m_perimg}, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'USD', fmtUsd, 'managed');"}
 </script>
 </body>
 </html>"""
@@ -1348,7 +1273,7 @@ twoBar('s1_percore', 'Managed ({m_vcpu} vCPU)', 'Standard ({s_vcpu} vCPU)', {m_e
 /* Break-Even chart */
 (function() {{
   var pts = [];
-  for (var n = 0; n <= 5000; n += 100) {{
+  for (var n = 0; n <= 3000; n += 100) {{
     pts.push({{ n: n, m: {be_hourly} + n * 0.00000002, s: n * {be_perimg} }});
   }}
   var labels = pts.map(function(p) {{ return p.n; }});
