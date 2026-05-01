@@ -1099,6 +1099,7 @@ def generate_html_report(managed, standard, batch_size=1,
 </table>
 
 {"" if not cost else f'''<h3 class="sub-title">Estimated Compute Cost (USD)</h3>
+<div class="desc" style="font-style:italic;margin-bottom:8px;">This cost analysis was reported on the date the benchmark report was generated ({timestamp}). AWS pricing may have changed since.</div>
 <table>
   <thead><tr><th>Metric</th><th>Managed</th><th>Standard Serverless</th></tr></thead>
   <tbody>
@@ -1116,6 +1117,8 @@ def generate_html_report(managed, standard, batch_size=1,
 
 <!-- ================== SECTION 2: BREAK-EVEN ================== -->
 {"" if not breakeven else f'''<div class="section-hdr"><h2>Break-Even Analysis</h2></div>
+
+<div class="desc" style="font-style:italic;margin-bottom:12px;">This cost analysis was reported on the date the benchmark report was generated ({timestamp}). AWS pricing may have changed since.</div>
 
 <div style="background:#E8F5E9;border-left:4px solid var(--green);padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
   <strong>Break-even throughput: {be_imgs:,} images/hour</strong><br>
