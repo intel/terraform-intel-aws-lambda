@@ -29,7 +29,9 @@ Key features
 import json
 import logging
 import os
+import platform
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -65,6 +67,7 @@ _compiled_model = None
 _labels = None
 _is_cold_start = True
 _cpu_model = None
+_lscpu_details = None
 _ov_device_info = None
 
 
@@ -95,6 +98,24 @@ def _get_cpu_model():
         pass
     _cpu_model = "unknown"
     return _cpu_model
+
+
+def _get_lscpu_details():
+    """Return full lscpu output as a dict, cached after first call."""
+    global _lscpu_details
+    if _lscpu_details is not None:
+        return _lscpu_details
+    _lscpu_details = {}
+    try:
+        output = subprocess.check_output(["lscpu"], text=True)
+        _lscpu_details["raw"] = output
+        for line in output.splitlines():
+            if ":" in line:
+                key, _, value = line.partition(":")
+                _lscpu_details[key.strip()] = value.strip()
+    except Exception as exc:
+        _lscpu_details["error"] = str(exc)
+    return _lscpu_details
 
 
 # ---------------------------------------------------------------------------
@@ -358,6 +379,10 @@ def _process_image(bucket: str, key: str) -> dict:
                 "AWS_LAMBDA_FUNCTION_NAME", ""
             ),
             "cpu_model": _get_cpu_model(),
+            "cpu_count": os.cpu_count(),
+            "architecture": platform.machine(),
+            "python_version": sys.version.split()[0],
+            "lscpu": _get_lscpu_details(),
             "model_name": MODEL_NAME,
             "openvino_device": _ov_device_info,
             "precision": "INT8",

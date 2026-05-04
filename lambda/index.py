@@ -32,6 +32,7 @@ INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "")
 OUTPUT_BUCKET = os.environ.get("OUTPUT_BUCKET", "")
 
 _cpu_model = None
+_lscpu_details = None
 
 
 def _get_cpu_model():
@@ -58,6 +59,24 @@ def _get_cpu_model():
         pass
     _cpu_model = "unknown"
     return _cpu_model
+
+
+def _get_lscpu_details():
+    """Return full lscpu output as a dict, cached after first call."""
+    global _lscpu_details
+    if _lscpu_details is not None:
+        return _lscpu_details
+    _lscpu_details = {}
+    try:
+        output = subprocess.check_output(["lscpu"], text=True)
+        _lscpu_details["raw"] = output
+        for line in output.splitlines():
+            if ":" in line:
+                key, _, value = line.partition(":")
+                _lscpu_details[key.strip()] = value.strip()
+    except Exception as exc:
+        _lscpu_details["error"] = str(exc)
+    return _lscpu_details
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +181,7 @@ def _process_s3_object(bucket: str, key: str) -> dict:
             "processing_time_s": round(proc_time, 3),
             "upload_time_s": round(ul_time, 3),
             "cpu_model": _get_cpu_model(),
+            "lscpu": _get_lscpu_details(),
         }
 
 
