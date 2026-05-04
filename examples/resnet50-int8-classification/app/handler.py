@@ -101,7 +101,12 @@ def _get_cpu_model():
 
 
 def _get_lscpu_details():
-    """Return full lscpu output as a dict, cached after first call."""
+    """Return full lscpu output as a dict, cached after first call.
+
+    Tries ``lscpu`` first.  If that is unavailable (common inside Lambda
+    containers), falls back to parsing ``/proc/cpuinfo`` so we still
+    capture core count, threads-per-core, model name, cache sizes, etc.
+    """
     global _lscpu_details
     if _lscpu_details is not None:
         return _lscpu_details
@@ -113,9 +118,79 @@ def _get_lscpu_details():
             if ":" in line:
                 key, _, value = line.partition(":")
                 _lscpu_details[key.strip()] = value.strip()
-    except Exception as exc:
-        _lscpu_details["error"] = str(exc)
+    except Exception:
+        # Fallback: build an lscpu-like dict from /proc/cpuinfo
+        try:
+            _lscpu_details = _parse_proc_cpuinfo()
+        except Exception as exc:
+            _lscpu_details["error"] = str(exc)
     return _lscpu_details
+
+
+def _parse_proc_cpuinfo():
+    """Parse /proc/cpuinfo into an lscpu-style dict."""
+    info = {}
+    processors = []
+    current = {}
+    with open("/proc/cpuinfo") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                if current:
+                    processors.append(current)
+                    current = {}
+                continue
+            if ":" in line:
+                key, _, value = line.partition(":")
+                current[key.strip()] = value.strip()
+        if current:
+            processors.append(current)
+
+    if not processors:
+        info["error"] = "/proc/cpuinfo is empty"
+        return info
+
+    first = processors[0]
+    cpu_count = len(processors)
+
+    info["Architecture"] = platform.machine()
+    info["CPU(s)"] = str(cpu_count)
+    info["Model name"] = first.get("model name", "unknown")
+    info["Vendor ID"] = first.get("vendor_id", "?")
+    info["CPU family"] = first.get("cpu family", "?")
+    info["Model"] = first.get("model", "?")
+    info["Stepping"] = first.get("stepping", "?")
+    info["CPU MHz"] = first.get("cpu MHz", "?")
+    info["BogoMIPS"] = first.get("bogomips", "?")
+
+    # Core/socket topology
+    physical_ids = set()
+    core_ids_per_socket = {}
+    for p in processors:
+        phys = p.get("physical id", "0")
+        physical_ids.add(phys)
+        core_id = p.get("core id", p.get("processor", "0"))
+        core_ids_per_socket.setdefault(phys, set()).add(core_id)
+
+    num_sockets = len(physical_ids) if physical_ids else 1
+    cores_per_socket = max(len(c) for c in core_ids_per_socket.values()) if core_ids_per_socket else cpu_count
+    threads_per_core = cpu_count // (num_sockets * cores_per_socket) if (num_sockets * cores_per_socket) > 0 else 1
+
+    info["Socket(s)"] = str(num_sockets)
+    info["Core(s) per socket"] = str(cores_per_socket)
+    info["Thread(s) per core"] = str(threads_per_core)
+
+    # Cache sizes
+    cache_size = first.get("cache size", "")
+    if cache_size:
+        info["L3 cache"] = cache_size
+
+    # Flags
+    flags = first.get("flags", "")
+    if flags:
+        info["Flags"] = flags
+
+    return info
 
 
 # ---------------------------------------------------------------------------
