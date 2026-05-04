@@ -12,14 +12,6 @@
 # Results (with granular timing metrics) land in the shared output bucket
 # under "results/managed/" and "results/standard/" for comparison.
 #
-# Key differences from the MobileNet V2 / OpenCV DNN example:
-#   - ResNet-50 v1.5 INT8 (OpenVINO IR) instead of MobileNet V2 (ONNX)
-#   - OpenVINO Runtime instead of OpenCV DNN backend
-#   - Batched inference (BSX INT8) — BATCH_SIZE images per forward pass
-#   - Multi-instance — NUM_INSTANCES concurrent inference threads
-#   - MHA fusion BHLS layout via OPENVINO_MHA_FUSION env var
-#   - Python 3.8.20 base image (ww45 container compatibility)
-################################################################################
 
 locals {
   security_group_ids = length(var.security_group_ids) > 0 ? var.security_group_ids : [aws_security_group.lambda[0].id]
@@ -202,7 +194,7 @@ resource "aws_lambda_function" "standard" {
   package_type  = "Image"
   image_uri     = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
   timeout       = 300
-  memory_size   = 4096
+  memory_size   = 7076
   architectures = ["x86_64"]
   publish       = true
 

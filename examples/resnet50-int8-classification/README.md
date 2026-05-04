@@ -28,7 +28,6 @@ This example provides a reproducible, apples-to-apples benchmark so you can meas
 - **Batched Multi-Instance Inference** — Configurable batch size (default BS4) and concurrent inference threads (default 4) process up to 16 images per invocation cycle
 - **Hardware-Accelerated Managed Lambda** — Intel Xeon 7i (c7i.xlarge) via AWS Lambda Capacity Providers, delivering dedicated AMX-accelerated compute
 - **Automated Side-by-Side Benchmark** — One-command benchmark uploads 500 images via S3 prefix routing, collects per-image timing, and generates a detailed comparison report with cost analysis
-- **OpenVINO MHA Fusion** — Multi-Head Attention fusion with BHLS tensor layout reduces memory overhead and improves throughput
 - **Live Cost Analysis** — Benchmark queries the AWS Pricing API for real-time rates and computes per-image cost, 24-hour projections, break-even analysis, and instance size comparisons
 - **Fully Reproducible** — Terraform provisions all infrastructure; a single `terraform destroy` tears it all down cleanly
 

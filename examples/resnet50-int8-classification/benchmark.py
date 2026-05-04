@@ -676,6 +676,25 @@ def print_results(managed, standard, batch_size=1,
 
     print(f"{'=' * w}")
 
+    # --- lscpu details ---
+    m_lscpu = managed[0].get("lscpu", {})
+    s_lscpu = standard[0].get("lscpu", {})
+    if m_lscpu or s_lscpu:
+        # Collect all keys (excluding 'raw') preserving order from managed first
+        lscpu_keys = []
+        for k in list(m_lscpu.keys()) + list(s_lscpu.keys()):
+            if k not in ("raw", "error") and k not in lscpu_keys:
+                lscpu_keys.append(k)
+        if lscpu_keys:
+            print(f"\n  lscpu Details:")
+            print(f"  {'Property':<30} {'Managed':<35} {'Standard':<35}")
+            print(f"  {'-' * 30} {'-' * 35} {'-' * 35}")
+            for k in lscpu_keys:
+                mv = m_lscpu.get(k, "—")
+                sv = s_lscpu.get(k, "—")
+                print(f"  {k:<30} {mv:<35} {sv:<35}")
+            print(f"  {'-' * 30} {'-' * 35} {'-' * 35}")
+
     # --- Per-image average metrics ---
     print(f"\n  Per-Image Averages (across all invocations):")
     print(f"  {'Metric':<25} {'Managed (ms)':>14} {'Standard (ms)':>14} {'Speedup':>10}")
@@ -763,6 +782,34 @@ def print_results(managed, standard, batch_size=1,
 # HTML Report
 # ---------------------------------------------------------------------------
 
+def _build_lscpu_html_table(m_lscpu, s_lscpu):
+    """Build an HTML table comparing full lscpu output for managed vs standard."""
+    if not m_lscpu and not s_lscpu:
+        return '<p style="color:var(--muted);font-size:.85rem">No lscpu data available. Lambda serverless may not expose lscpu — check CloudWatch Logs (Monitoring tab) for reported details.</p>'
+
+    lscpu_keys = []
+    for k in list(m_lscpu.keys()) + list(s_lscpu.keys()):
+        if k not in ("raw", "error") and k not in lscpu_keys:
+            lscpu_keys.append(k)
+
+    if not lscpu_keys:
+        return '<p style="color:var(--muted);font-size:.85rem">No lscpu fields parsed.</p>'
+
+    rows = ""
+    for k in lscpu_keys:
+        mv = html.escape(str(m_lscpu.get(k, "\u2014")))
+        sv = html.escape(str(s_lscpu.get(k, "\u2014")))
+        highlight = ' style="font-weight:600"' if k in ("Model name", "CPU(s)", "Thread(s) per core", "Core(s) per socket", "Socket(s)", "L3 cache", "L3d cache", "Architecture", "Flags") else ""
+        rows += f'    <tr{highlight}><td>{html.escape(k)}</td><td>{mv}</td><td>{sv}</td></tr>\n'
+
+    return f"""<table>
+  <thead><tr><th>lscpu Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <tbody>
+{rows}  </tbody>
+</table>
+<p class="note">Lambda serverless does not expose CPU utilization in the console. Use <strong>CloudWatch Metrics</strong> (Monitoring tab &rarr; Invocations, Duration, Throttles, ConcurrentExecutions) and <strong>CloudWatch Logs</strong> for per-invocation CPU details. The lscpu output above is captured at runtime inside the Lambda container.</p>"""
+
+
 def generate_html_report(managed, standard, batch_size=1,
                          iterations=5, managed_wall_times=None,
                          standard_wall_times=None,
@@ -785,6 +832,26 @@ def generate_html_report(managed, standard, batch_size=1,
     n_inst = managed[0].get("num_instances", "?")
     m_cpu = managed[0].get("cpu_model", "N/A")
     s_cpu = standard[0].get("cpu_model", "N/A")
+    m_lscpu = managed[0].get("lscpu", {})
+    s_lscpu = standard[0].get("lscpu", {})
+    m_ov_device = managed[0].get("openvino_device", "N/A")
+    s_ov_device = standard[0].get("openvino_device", "N/A")
+    m_cpu_count = managed[0].get("cpu_count", m_lscpu.get("CPU(s)", "?"))
+    s_cpu_count = standard[0].get("cpu_count", s_lscpu.get("CPU(s)", "?"))
+    m_arch = managed[0].get("architecture", m_lscpu.get("Architecture", "?"))
+    s_arch = standard[0].get("architecture", s_lscpu.get("Architecture", "?"))
+    m_pyver = managed[0].get("python_version", "?")
+    s_pyver = standard[0].get("python_version", "?")
+    m_mem_mb = managed[0].get("lambda_memory_mb", "?")
+    s_mem_mb = standard[0].get("lambda_memory_mb", "?")
+    m_tpc = m_lscpu.get("Thread(s) per core", "?")
+    s_tpc = s_lscpu.get("Thread(s) per core", "?")
+    m_cores_per_socket = m_lscpu.get("Core(s) per socket", "?")
+    s_cores_per_socket = s_lscpu.get("Core(s) per socket", "?")
+    m_sockets = m_lscpu.get("Socket(s)", "?")
+    s_sockets = s_lscpu.get("Socket(s)", "?")
+    m_cache_l3 = m_lscpu.get("L3 cache", m_lscpu.get("L3d cache", "?"))
+    s_cache_l3 = s_lscpu.get("L3 cache", s_lscpu.get("L3d cache", "?"))
 
     # --- helpers --------------------------------------------------------
     def _avg(results, key):
@@ -832,9 +899,9 @@ def generate_html_report(managed, standard, batch_size=1,
     m_tput  = round(1000 / m_e2e, 4) if m_e2e > 0 else 0
     s_tput  = round(1000 / s_e2e, 4) if s_e2e > 0 else 0
 
-    # vCPU counts (from instance metadata when available)
-    m_vcpu = 4   # c7i.xlarge
-    s_vcpu = 2   # standard lambda
+    # vCPU counts (prefer os.cpu_count from result, fallback to lscpu)
+    m_vcpu = str(m_cpu_count) if m_cpu_count != "?" else m_lscpu.get("CPU(s)", "?")
+    s_vcpu = str(s_cpu_count) if s_cpu_count != "?" else s_lscpu.get("CPU(s)", "?")
 
     # Top predictions summary
     top_preds = {}
@@ -983,12 +1050,12 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="card">
     <h3>CPU (Standard Serverless)</h3>
     <div class="val" style="font-size:.95rem">{html.escape(str(s_cpu))}</div>
-    <div class="sub">Standard Lambda</div>
+    <div class="sub">Standard Lambda &middot; {s_vcpu} vCPUs &middot; {s_mem_mb} MB</div>
   </div>
   <div class="card">
     <h3>CPU (Managed)</h3>
     <div class="val" style="font-size:.95rem">{html.escape(str(m_cpu))}</div>
-    <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; 8 GB</div>
+    <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; {m_mem_mb} MB &middot; {html.escape(str(m_arch))}</div>
   </div>
 </div>
 
@@ -1079,6 +1146,7 @@ def generate_html_report(managed, standard, batch_size=1,
     <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> {len(managed):,} managed images were processed using a total of <strong>{cost.get("managed_compute_seconds", 0):,.1f} seconds ({cost.get("managed_compute_seconds", 0)/3600:.2f} hours) of cumulative EC2 instance runtime</strong> (sum of per-invocation Lambda durations on the managed instance), and {len(standard):,} standard images were processed using a total of <strong>{cost.get("serverless_gb_seconds", 0):,.1f} GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
   </div>
 </div>
+<p class="note" style="margin-top:6px"><strong>Pricing disclaimer:</strong> All cost figures and pricing rates are reflective of the date of generation of this report ({html.escape(timestamp)}). AWS pricing may change over time; verify current rates at <a href="https://aws.amazon.com/lambda/pricing/" target="_blank">aws.amazon.com/lambda/pricing</a>.</p>
 
 <!-- Tables -->
 <h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
@@ -1151,10 +1219,20 @@ def generate_html_report(managed, standard, batch_size=1,
   <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
     <tr><td>CPU Model</td><td>{html.escape(str(m_cpu))}</td><td>{html.escape(str(s_cpu))}</td></tr>
+    <tr><td>Architecture</td><td>{html.escape(str(m_arch))}</td><td>{html.escape(str(s_arch))}</td></tr>
     <tr><td>Allocated vCPUs</td><td>{m_vcpu}</td><td>{s_vcpu}</td></tr>
-    <tr><td>Python Runtime</td><td>3.12</td><td>3.12</td></tr>
+    <tr><td>Core(s) per Socket</td><td>{html.escape(str(m_cores_per_socket))}</td><td>{html.escape(str(s_cores_per_socket))}</td></tr>
+    <tr><td>Thread(s) per Core</td><td>{html.escape(str(m_tpc))}</td><td>{html.escape(str(s_tpc))}</td></tr>
+    <tr><td>Socket(s)</td><td>{html.escape(str(m_sockets))}</td><td>{html.escape(str(s_sockets))}</td></tr>
+    <tr><td>L3 Cache</td><td>{html.escape(str(m_cache_l3))}</td><td>{html.escape(str(s_cache_l3))}</td></tr>
+    <tr><td>Lambda Memory (MB)</td><td>{m_mem_mb}</td><td>{s_mem_mb}</td></tr>
+    <tr><td>OpenVINO Device</td><td>{html.escape(str(m_ov_device))}</td><td>{html.escape(str(s_ov_device))}</td></tr>
+    <tr><td>Python Runtime</td><td>{html.escape(str(m_pyver))}</td><td>{html.escape(str(s_pyver))}</td></tr>
   </tbody>
 </table>
+
+<h3 class="sub-title">Full lscpu Details</h3>
+{_build_lscpu_html_table(m_lscpu, s_lscpu)}
 
 <h3 class="sub-title">VM &amp; Lambda Configuration</h3>
 <table>
@@ -1164,7 +1242,7 @@ def generate_html_report(managed, standard, batch_size=1,
     <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td></tr>
     <tr><td>Container Image</td><td colspan="2" style="text-align:center">Custom Docker (ECR) &mdash; {html.escape(str(model))} {html.escape(str(precision))} via OpenVINO</td></tr>
     <tr><td>Model Format</td><td colspan="2" style="text-align:center">OpenVINO IR ({html.escape(str(precision))} quantized)</td></tr>
-    <tr><td>Batch Size</td><td colspan="2" style="text-align:center">1 image per invocation</td></tr>
+    <tr><td>Batch Size</td><td colspan="2" style="text-align:center">{bs} images/batch &times; {n_inst} concurrent instances</td></tr>
     <tr><td>Images per Batch</td><td colspan="2" style="text-align:center">{batch_size} images &times; {iterations} iterations = {batch_size * iterations:,} invocations per mode</td></tr>
     <tr><td>Region</td><td colspan="2" style="text-align:center">us-east-1</td></tr>
   </tbody>
