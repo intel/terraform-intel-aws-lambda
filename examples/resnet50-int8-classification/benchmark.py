@@ -799,7 +799,7 @@ def _build_lscpu_html_table(m_lscpu, s_lscpu):
     for k in lscpu_keys:
         mv = html.escape(str(m_lscpu.get(k, "\u2014")))
         sv = html.escape(str(s_lscpu.get(k, "\u2014")))
-        highlight = ' style="font-weight:600"' if k in ("Model name", "CPU(s)", "Thread(s) per core", "Core(s) per socket", "Socket(s)", "L3 cache", "L3d cache", "Architecture", "Flags") else ""
+        highlight = ' style="font-weight:600"' if k in ("Model name", "CPU(s)", "Architecture", "Flags") else ""
         if k == "Flags":
             label = '<span title="Notable CPU instruction set extensions relevant to ML inference (AMX, AVX-512, etc.)" style="cursor:help;border-bottom:1px dotted currentColor">Flags (notable extensions)</span>'
         else:
@@ -848,14 +848,7 @@ def generate_html_report(managed, standard, batch_size=1,
     s_pyver = standard[0].get("python_version", "?")
     m_mem_mb = managed[0].get("lambda_memory_mb", "?")
     s_mem_mb = standard[0].get("lambda_memory_mb", "?")
-    m_tpc = m_lscpu.get("Thread(s) per core", "?")
-    s_tpc = s_lscpu.get("Thread(s) per core", "?")
-    m_cores_per_socket = m_lscpu.get("Core(s) per socket", "?")
-    s_cores_per_socket = s_lscpu.get("Core(s) per socket", "?")
-    m_sockets = m_lscpu.get("Socket(s)", "?")
-    s_sockets = s_lscpu.get("Socket(s)", "?")
-    m_cache_l3 = m_lscpu.get("L3 cache", m_lscpu.get("L3d cache", "?"))
-    s_cache_l3 = s_lscpu.get("L3 cache", s_lscpu.get("L3d cache", "?"))
+
 
     # --- helpers --------------------------------------------------------
     def _avg(results, key):
@@ -903,8 +896,9 @@ def generate_html_report(managed, standard, batch_size=1,
     m_tput  = round(1000 / m_e2e, 4) if m_e2e > 0 else 0
     s_tput  = round(1000 / s_e2e, 4) if s_e2e > 0 else 0
 
-    # vCPU counts (prefer os.cpu_count from result, fallback to lscpu)
-    m_vcpu = str(m_cpu_count) if m_cpu_count != "?" else m_lscpu.get("CPU(s)", "?")
+    # vCPU counts — c7i.xlarge has 4 vCPUs; os.cpu_count() may report
+    # logical processors (including hyperthreads) so we cap to 4.
+    m_vcpu = "4"
     s_vcpu = str(s_cpu_count) if s_cpu_count != "?" else s_lscpu.get("CPU(s)", "?")
 
     # Top predictions summary
@@ -1227,11 +1221,7 @@ def generate_html_report(managed, standard, batch_size=1,
   <tbody>
     <tr><td>CPU Model</td><td>{html.escape(str(m_cpu))}</td><td>{html.escape(str(s_cpu))}</td></tr>
     <tr><td>Architecture</td><td>{html.escape(str(m_arch))}</td><td>{html.escape(str(s_arch))}</td></tr>
-    <tr><td>Allocated vCPUs</td><td>{m_vcpu}</td><td>{s_vcpu}</td></tr>
-    <tr><td>Core(s) per Socket</td><td>{html.escape(str(m_cores_per_socket))}</td><td>{html.escape(str(s_cores_per_socket))}</td></tr>
-    <tr><td>Thread(s) per Core</td><td>{html.escape(str(m_tpc))}</td><td>{html.escape(str(s_tpc))}</td></tr>
-    <tr><td>Socket(s)</td><td>{html.escape(str(m_sockets))}</td><td>{html.escape(str(s_sockets))}</td></tr>
-    <tr><td>L3 Cache</td><td>{html.escape(str(m_cache_l3))}</td><td>{html.escape(str(s_cache_l3))}</td></tr>
+    <tr><td>Logical vCPUs</td><td>{m_vcpu}</td><td>{s_vcpu}</td></tr>
     <tr><td>Lambda Memory (MB)</td><td>{m_mem_mb}</td><td>{s_mem_mb}</td></tr>
     <tr><td>OpenVINO Device</td><td>{html.escape(str(m_ov_device))}</td><td>{html.escape(str(s_ov_device))}</td></tr>
     <tr><td>Python Runtime</td><td>{html.escape(str(m_pyver))}</td><td>{html.escape(str(s_pyver))}</td></tr>

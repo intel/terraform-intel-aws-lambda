@@ -155,6 +155,11 @@ def _get_lscpu_details():
                 _lscpu_details[key.strip()] = value.strip()
         if "Flags" in _lscpu_details:
             _lscpu_details["Flags"] = _summarize_flags(_lscpu_details["Flags"])
+        # Remove fields not needed in the report
+        for _drop_key in ("Socket(s)", "Core(s) per socket", "Thread(s) per core",
+                          "Vendor ID", "CPU family", "Model", "Stepping",
+                          "CPU MHz", "BogoMIPS", "L3 cache", "L3d cache"):
+            _lscpu_details.pop(_drop_key, None)
     except Exception:
         # Fallback: build an lscpu-like dict from /proc/cpuinfo
         try:
@@ -193,34 +198,6 @@ def _parse_proc_cpuinfo():
     info["Architecture"] = platform.machine()
     info["CPU(s)"] = str(cpu_count)
     info["Model name"] = first.get("model name", "unknown")
-    info["Vendor ID"] = first.get("vendor_id", "?")
-    info["CPU family"] = first.get("cpu family", "?")
-    info["Model"] = first.get("model", "?")
-    info["Stepping"] = first.get("stepping", "?")
-    info["CPU MHz"] = first.get("cpu MHz", "?")
-    info["BogoMIPS"] = first.get("bogomips", "?")
-
-    # Core/socket topology
-    physical_ids = set()
-    core_ids_per_socket = {}
-    for p in processors:
-        phys = p.get("physical id", "0")
-        physical_ids.add(phys)
-        core_id = p.get("core id", p.get("processor", "0"))
-        core_ids_per_socket.setdefault(phys, set()).add(core_id)
-
-    num_sockets = len(physical_ids) if physical_ids else 1
-    cores_per_socket = max(len(c) for c in core_ids_per_socket.values()) if core_ids_per_socket else cpu_count
-    threads_per_core = cpu_count // (num_sockets * cores_per_socket) if (num_sockets * cores_per_socket) > 0 else 1
-
-    info["Socket(s)"] = str(num_sockets)
-    info["Core(s) per socket"] = str(cores_per_socket)
-    info["Thread(s) per core"] = str(threads_per_core)
-
-    # Cache sizes
-    cache_size = first.get("cache size", "")
-    if cache_size:
-        info["L3 cache"] = cache_size
 
     # Flags
     flags = first.get("flags", "")
