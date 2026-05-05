@@ -75,6 +75,41 @@ _ov_device_info = None
 # CPU detection
 # ---------------------------------------------------------------------------
 
+# Maps raw /proc/cpuinfo or lscpu flag names to human-readable descriptions.
+# Only flags relevant to ML inference and Intel AMX workloads are listed.
+_FLAG_LABELS = [
+    ("amx_tile",     "Intel AMX (Tile Matrix)"),
+    ("amx_int8",     "AMX INT8"),
+    ("amx_bf16",     "AMX BF16"),
+    ("avx512_vnni",  "AVX-512 VNNI (INT8)"),
+    ("avx512_bf16",  "AVX-512 BF16"),
+    ("avx512_fp16",  "AVX-512 FP16"),
+    ("avx512f",      "AVX-512"),
+    ("avx512dq",     "AVX-512 DQ"),
+    ("avx512bw",     "AVX-512 BW"),
+    ("avx512vl",     "AVX-512 VL"),
+    ("avx512_vbmi2", "AVX-512 VBMI2"),
+    ("avx_vnni",     "AVX VNNI"),
+    ("avx2",         "AVX2"),
+    ("avx",          "AVX"),
+    ("aes",          "AES-NI"),
+    ("sha_ni",       "SHA-NI"),
+    ("rdrand",       "RDRAND"),
+]
+
+
+def _summarize_flags(raw_flags):
+    """Translate a raw CPU flags string into a readable list of notable capabilities.
+
+    Only well-known features relevant to ML inference and Intel AMX are shown.
+    Returns a comma-separated string such as:
+    "Intel AMX (Tile Matrix), AMX INT8, AVX-512 VNNI (INT8), AVX-512, AVX2, AES-NI"
+    """
+    flag_set = set(raw_flags.lower().split())
+    present = [label for flag, label in _FLAG_LABELS if flag in flag_set]
+    return ", ".join(present) if present else "(none detected)"
+
+
 def _get_cpu_model():
     """Return the CPU model name, cached after first call."""
     global _cpu_model
@@ -118,6 +153,8 @@ def _get_lscpu_details():
             if ":" in line:
                 key, _, value = line.partition(":")
                 _lscpu_details[key.strip()] = value.strip()
+        if "Flags" in _lscpu_details:
+            _lscpu_details["Flags"] = _summarize_flags(_lscpu_details["Flags"])
     except Exception:
         # Fallback: build an lscpu-like dict from /proc/cpuinfo
         try:
@@ -188,7 +225,7 @@ def _parse_proc_cpuinfo():
     # Flags
     flags = first.get("flags", "")
     if flags:
-        info["Flags"] = flags
+        info["Flags"] = _summarize_flags(flags)
 
     return info
 

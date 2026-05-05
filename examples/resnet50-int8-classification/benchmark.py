@@ -800,7 +800,11 @@ def _build_lscpu_html_table(m_lscpu, s_lscpu):
         mv = html.escape(str(m_lscpu.get(k, "\u2014")))
         sv = html.escape(str(s_lscpu.get(k, "\u2014")))
         highlight = ' style="font-weight:600"' if k in ("Model name", "CPU(s)", "Thread(s) per core", "Core(s) per socket", "Socket(s)", "L3 cache", "L3d cache", "Architecture", "Flags") else ""
-        rows += f'    <tr{highlight}><td>{html.escape(k)}</td><td>{mv}</td><td>{sv}</td></tr>\n'
+        if k == "Flags":
+            label = '<span title="Notable CPU instruction set extensions relevant to ML inference (AMX, AVX-512, etc.)" style="cursor:help;border-bottom:1px dotted currentColor">Flags (notable extensions)</span>'
+        else:
+            label = html.escape(k)
+        rows += f'    <tr{highlight}><td>{label}</td><td>{mv}</td><td>{sv}</td></tr>\n'
 
     return f"""<table>
   <thead><tr><th>lscpu Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
