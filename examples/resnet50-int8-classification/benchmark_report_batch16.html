@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ResNet-50 v1.5 INT8 Benchmark &mdash; Intel Managed vs Standard Serverless</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js">
+/* Break-Even chart */
+(function() {
+  var pts = [];
+  for (var n = 0; n <= 3000; n += 100) {
+    pts.push({ n: n, m: 0.205275 + n * 0.00000002, s: n * 0.0022693926858697844 });
+  }
+  var labels = pts.map(function(p) { return p.n; });
+  new Chart(document.getElementById('s2_breakeven'), {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Managed (EC2+15%)', data: pts.map(function(p) { return p.m; }), borderColor: BLUE, backgroundColor: 'rgba(0,104,181,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 },
+        { label: 'Serverless', data: pts.map(function(p) { return p.s; }), borderColor: GRAY, backgroundColor: 'rgba(108,117,125,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top' },
+        annotation: { annotations: { brk: { type: 'line', xMin: 1, xMax: 1, borderColor: '#DC3545', borderWidth: 2, borderDash: [6,4], label: { display: true, content: '90 img/hr', position: 'start', backgroundColor: '#DC3545', color: '#fff', font: { size: 11 } } } } }
+      },
+      scales: {
+        x: { title: { display: true, text: 'Images per Hour' }, ticks: { maxTicksLimit: 10 } },
+        y: { beginAtZero: true, title: { display: true, text: 'Cost per Hour (USD)' }, ticks: { callback: function(v) { return '$' + v.toFixed(2); } } }
+      }
+    }
+  });
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js">
+/* Break-Even chart */
+(function() {
+  var pts = [];
+  for (var n = 0; n <= 3000; n += 100) {
+    pts.push({ n: n, m: 0.205275 + n * 0.00000002, s: n * 0.0022693926858697844 });
+  }
+  var labels = pts.map(function(p) { return p.n; });
+  new Chart(document.getElementById('s2_breakeven'), {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Managed (EC2+15%)', data: pts.map(function(p) { return p.m; }), borderColor: BLUE, backgroundColor: 'rgba(0,104,181,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 },
+        { label: 'Serverless', data: pts.map(function(p) { return p.s; }), borderColor: GRAY, backgroundColor: 'rgba(108,117,125,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top' },
+        annotation: { annotations: { brk: { type: 'line', xMin: 1, xMax: 1, borderColor: '#DC3545', borderWidth: 2, borderDash: [6,4], label: { display: true, content: '90 img/hr', position: 'start', backgroundColor: '#DC3545', color: '#fff', font: { size: 11 } } } } }
+      },
+      scales: {
+        x: { title: { display: true, text: 'Images per Hour' }, ticks: { maxTicksLimit: 10 } },
+        y: { beginAtZero: true, title: { display: true, text: 'Cost per Hour (USD)' }, ticks: { callback: function(v) { return '$' + v.toFixed(2); } } }
+      }
+    }
+  });
+})();
+</script>
+<style>
+  @font-face{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-regular.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-regular.woff') format('woff');font-weight:400;font-style:normal;font-display:swap}
+  @font-face{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-bold.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-bold.woff') format('woff');font-weight:700;font-style:normal;font-display:swap}
+  @font-face{font-family:'Intel Clear';src:url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-light.woff2') format('woff2'),url('https://www.intel.com/content/dam/www/global/wap/fonts/intelclear-light.woff') format('woff');font-weight:300;font-style:normal;font-display:swap}
+  :root{--blue:#0068B5;--blue-dark:#004A8F;--blue-light:#00C7FD;--gray:#6C757D;--red:#ED1C24;--green:#28A745;--bg:#F8F9FA;--card:#fff;--border:#DEE2E6;--muted:#6C757D}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Intel Clear',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#212529;line-height:1.6}
+  .container{max-width:1060px;margin:0 auto;padding:24px}
+  header{background:linear-gradient(135deg,var(--blue),#004A8F);color:#fff;padding:32px 0;margin-bottom:24px;border-radius:8px}
+  header .container{padding:0 32px}
+  header h1{font-size:1.7rem;margin-bottom:6px}
+  header p{opacity:.82;font-size:.92rem}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:18px}
+  .card h3{font-size:.78rem;text-transform:uppercase;color:var(--muted);margin-bottom:6px;letter-spacing:.5px}
+  .card .val{font-size:1.9rem;font-weight:700}
+  .card .sub{font-size:.82rem;color:var(--muted);margin-top:4px}
+  .grn{color:var(--green);font-weight:600}
+  .section-hdr{background:var(--card);border:2px solid var(--blue);border-radius:8px;padding:14px 22px;margin:36px 0 14px}
+  .section-hdr h2{font-size:1.25rem;color:var(--blue);margin:0}
+  .insight{background:#E8F5E9;border-left:4px solid var(--green);padding:14px 18px;border-radius:0 8px 8px 0;margin-bottom:20px}
+  .insight h3{color:var(--green);margin-bottom:6px;font-size:.95rem}
+  .insight ul{margin-left:18px}
+  .insight li{margin-bottom:3px;font-size:.9rem}
+  .chart-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:20px}
+  .chart-box h2{font-size:1.05rem;margin-bottom:10px;color:var(--blue)}
+  .chart-box .desc{font-size:.82rem;color:#555;margin-top:10px;border-top:1px solid var(--border);padding-top:8px}
+  .cw{position:relative;width:100%;height:280px}
+  .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+  @media(max-width:768px){.chart-row{grid-template-columns:1fr} .cw{height:280px}}
+  h3.sub-title{font-size:1rem;color:#333;margin:22px 0 10px}
+  table{width:100%;border-collapse:collapse;margin-bottom:20px}
+  th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--border);font-size:.87rem}
+  th{background:#F0F2F4;font-weight:600}
+  th:first-child,td:first-child{text-align:left}
+  tr:hover td{background:var(--bg)}
+  .badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:.75rem;font-weight:600}
+  .badge-m{background:#E7F3FF;color:var(--blue)}
+  .badge-s{background:#E0F7FF;color:#00A3D9}
+  .badge-a{background:#E0F7FF;color:#00C7FD}
+  .note{font-size:.76rem;color:var(--muted);text-align:center;margin-top:6px}
+  .pred-bar{display:flex;align-items:center;gap:8px;margin:4px 0}
+  .pred-bar .bar{height:18px;background:var(--blue-light);border-radius:3px;min-width:4px}
+  .pred-bar .label{font-size:.85rem;min-width:160px}
+  .pred-bar .count{font-size:.8rem;color:var(--muted)}
+  footer{text-align:center;color:var(--muted);font-size:.78rem;padding:20px 0;border-top:1px solid var(--border);margin-top:28px}
+
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1>ResNet-50 v1.5 INT8 Classification Benchmark</h1>
+    <p>Intel Managed Instance vs Standard Serverless &mdash; 2026-05-06 19:19:36 UTC</p>
+    <p style="opacity:.65;font-size:.85rem">Model: ResNet-50 v1.5 (INT8, OpenVINO IR) (INT8, OpenVINO IR) | Batch Size: 16 | Instances: 4 | 10 iterations/image</p>
+  </div>
+</header>
+
+<div class="container">
+
+<!-- ================== SECTION 1 ================== -->
+
+<div class="grid">
+  <div class="card">
+    <h3>Images Processed</h3>
+    <div class="val">5,080</div>
+    <div class="sub">2,540 managed &middot; 2,540 standard &middot; 508/batch &middot; 5 iterations</div>
+  </div>
+  <div class="card">
+    <h3>CPU (Standard Serverless)</h3>
+    <div class="val" style="font-size:.95rem">Intel(R) Xeon(R) Processor @ 2.50GHz</div>
+    <div class="sub">Standard Lambda &middot; 4 vCPUs &middot; 7076 MB</div>
+  </div>
+  <div class="card">
+    <h3>CPU (Managed)</h3>
+    <div class="val" style="font-size:.95rem">Intel(R) Xeon(R) Platinum 8488C</div>
+    <div class="sub">c7i.xlarge &middot; 4 vCPUs &middot; 4096 MB &middot; x86_64</div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h3>Inference Latency Ratio</h3>
+    <div class="val grn">5.62x</div>
+    <div class="sub"><span class="badge badge-m">342.15 ms</span> managed vs <span class="badge badge-s">1922.76 ms</span> standard</div>
+  </div>
+  <div class="card">
+    <h3>End-to-End Latency Ratio</h3>
+    <div class="val grn">5.06x</div>
+    <div class="sub"><span class="badge badge-m">3891.1 ms</span> managed vs <span class="badge badge-s">19,703.07 ms</span> standard</div>
+  </div>
+  <div class="card">
+    <h3>Cost Savings</h3>
+    <div class="val grn">90.5%</div>
+    <div class="sub">$0.00022598/img managed vs $0.00237913/img serverless</div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h3>Managed Instance Cost</h3>
+    <div class="val">$0.573995</div>
+    <div class="sub">$0.00022598 per image &middot; 10057.5 s compute</div>
+  </div>
+  <div class="card">
+    <h3>Serverless Cost</h3>
+    <div class="val">$6.042978</div>
+    <div class="sub">$0.00237913 per image &middot; 362547.5 GB-sec</div>
+  </div>
+  <div class="card">
+    <h3>Cost Difference</h3>
+    <div class="val grn">90.5%</div>
+    <div class="sub">Managed cost per image is 90.5% lower than serverless at this workload</div>
+  </div>
+</div>
+
+<div class="insight">
+  <h3>Key Insights</h3>
+  <ul>
+    <li>Inference per iteration: <strong>342.15 ms</strong> managed vs <strong>1922.76 ms</strong> standard &mdash; <strong>5.62x</strong> faster.</li>
+    <li>End-to-end per image: <strong>3891.1 ms</strong> managed vs <strong>19,703.07 ms</strong> standard &mdash; <strong>5.06x</strong> faster.</li>
+    <li>Aggregate compute: <strong>10,057.5 s</strong> (managed, n=2,540) vs <strong>52,465.9 s</strong> (standard, n=2,540).</li>
+    <li>Cost: <strong>$0.574</strong> managed vs <strong>$6.043</strong> standard &mdash; <strong>90.5%</strong> lower.</li>
+  </ul>
+</div>
+
+<p style="font-size:.85rem;color:var(--muted);margin:0 0 14px;padding:8px 12px;background:#F0F2F4;border-radius:6px;border-left:3px solid var(--blue)"><strong>Normalization:</strong> These charts show how much faster (or cheaper) the Managed Intel deployment is relative to Standard Serverless. <strong>Standard Serverless = 1.0x</strong> is the reference baseline; the Managed bar is its ratio against Standard. For latency and cost (lower is better), a Managed value below 1.0x means Managed is that much faster/cheaper. For throughput (higher is better), a Managed value above 1.0x means Managed processes that many times more images per second.</p>
+
+<!-- Individual metric charts: 2 per row -->
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_inf_avg"></canvas></div>
+    <div class="desc">Median inference time for a single model forward pass, measured from input tensor submission to output tensor return.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Inference Latency (total) &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_inf_tot"></canvas></div>
+    <div class="desc">Sum of all per-iteration inference times for a single image. Calculated as median iteration latency multiplied by the number of iterations.</div>
+  </div>
+</div>
+
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Model Load &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_model"></canvas></div>
+    <div class="desc">Time to load the OpenVINO IR model into memory and compile it for the target device. Managed instances cache the model across invocations.</div>
+  </div>
+  <div class="chart-box">
+    <h2>End-to-End Latency &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_e2e"></canvas></div>
+    <div class="desc">Total elapsed time per image, from when the Lambda function receives the event to when it returns the response. Includes every stage end-to-end: download, preprocess, model load, inference, and upload.</div>
+  </div>
+</div>
+
+<div class="chart-row">
+  <div class="chart-box">
+    <h2>Throughput &#9650; Higher is better</h2>
+    <div class="cw"><canvas id="s1_throughput"></canvas></div>
+    <div class="desc">Images processed per second, derived from end-to-end latency: 1000 / E2E_ms.</div>
+  </div>
+  <div class="chart-box">
+    <h2>Cost per Image &#9660; Lower is better</h2>
+    <div class="cw"><canvas id="s1_cost"></canvas></div>
+    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> 2,540 managed images were processed using a total of <strong>10,057.5 seconds (2.79 hours) of cumulative EC2 instance runtime</strong> (sum of per-invocation Lambda durations on the managed instance), and 2,540 standard images were processed using a total of <strong>362,547.5 GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
+  </div>
+</div>
+<p class="note" style="margin-top:6px"><strong>Pricing disclaimer:</strong> All cost figures and pricing rates are reflective of the date of generation of this report (2026-05-06 19:19:36 UTC). AWS pricing may change over time; verify current rates at <a href="https://aws.amazon.com/lambda/pricing/" target="_blank">aws.amazon.com/lambda/pricing</a>.</p>
+
+<!-- Tables -->
+<h3 class="sub-title">Detailed Per-Image Median Metrics</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Managed (ms)</th><th>Standard (ms)</th><th>Speedup</th></tr></thead>
+  <tbody>
+    <tr><td>Inference (median/iter)</td><td>342.15</td><td>1922.76</td><td class="grn">5.62x</td></tr>
+    <tr><td>Inference (total)</td><td>3741.62</td><td>19441.2</td><td class="grn">5.2x</td></tr>
+    <tr><td>Preprocessing</td><td>5.01</td><td>6.82</td><td class="grn">1.36x</td></tr>
+    <tr><td>Model Load</td><td>0.0</td><td>0.0</td><td class="grn">0x</td></tr>
+    <tr><td>Download</td><td>78.73</td><td>92.37</td><td class="grn">1.17x</td></tr>
+    <tr><td>Upload</td><td>48.29</td><td>79.44</td><td class="grn">1.65x</td></tr>
+    <tr style="font-weight:600"><td>End-to-End Total</td><td>3891.1</td><td>19703.07</td><td class="grn">5.06x</td></tr>
+  </tbody>
+</table>
+
+<h3 class="sub-title">Aggregate Processing Totals</h3>
+<table>
+  <thead><tr><th>Metric</th><th>Managed</th><th>Standard</th><th>Speedup</th></tr></thead>
+  <tbody>
+    <tr><td>Sum of Lambda processing</td><td>10,057,504.5 ms</td><td>52,465,886.6 ms</td><td class="grn">5.22x</td></tr>
+    <tr><td>Sum of inference time</td><td>9,664,908.1 ms</td><td>51,774,262.4 ms</td><td class="grn">5.36x</td></tr>
+    <tr><td>Images processed</td><td>2,540</td><td>2,540</td><td>&mdash;</td></tr>
+  </tbody>
+</table>
+
+<h3 class="sub-title">Estimated Compute Cost (USD)</h3>
+<div class="desc" style="font-style:italic;margin-bottom:8px;">This cost analysis was reported on the date the benchmark report was generated (2026-05-06 19:19:36 UTC). AWS pricing may have changed since.</div>
+<table>
+  <thead><tr><th>Metric</th><th>Managed</th><th>Standard Serverless</th></tr></thead>
+  <tbody>
+    <tr><td>Total compute cost</td><td>$0.573995</td><td>$6.042978</td></tr>
+    <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>$0.498685</td><td>&mdash;</td></tr>
+    <tr><td>&nbsp;&nbsp;15% management fee</td><td>$0.074803</td><td>&mdash;</td></tr>
+    <tr><td>&nbsp;&nbsp;Request charge</td><td>$0.000508</td><td>$0.000508</td></tr>
+    <tr><td>&nbsp;&nbsp;Serverless compute (GB-sec)</td><td>&mdash;</td><td>$6.042470</td></tr>
+    <tr><td>Cost per image</td><td>$0.00022598</td><td>$0.00237913</td></tr>
+    <tr><td>GB-seconds consumed</td><td>&mdash;</td><td>362547.47</td></tr>
+    <tr><td>Compute seconds</td><td>10057.50</td><td>&mdash;</td></tr>
+    <tr style="font-weight:600"><td>Cost difference</td><td colspan="2" class="grn" style="text-align:center">90.5% lower for managed</td></tr>
+  </tbody>
+</table>
+
+<!-- ================== SECTION 2: BREAK-EVEN ================== -->
+<div class="section-hdr"><h2>Break-Even Analysis</h2></div>
+
+<div class="desc" style="font-style:italic;margin-bottom:12px;">This cost analysis was reported on the date the benchmark report was generated (2026-05-06 19:19:36 UTC). AWS pricing may have changed since.</div>
+
+<div style="background:#E8F5E9;border-left:4px solid var(--green);padding:12px 16px;border-radius:0 8px 8px 0;margin-bottom:16px;">
+  <strong>Break-even throughput: 90 images/hour</strong><br>
+  <span style="font-size:.88rem;color:var(--muted)">Below &rarr; serverless cheaper. Above &rarr; managed cheaper.</span>
+</div>
+
+<div class="chart-box">
+  <h2>Managed vs Serverless Cost Curve</h2>
+  <div class="cw" style="height:380px"><canvas id="s2_breakeven"></canvas></div>
+  <div class="desc">Hourly cost as a function of throughput. Managed has a fixed EC2 cost regardless of usage; serverless scales linearly with each invocation. Crossover = break-even point.</div>
+</div>
+
+<h3 class="sub-title">Instance Size Comparison</h3>
+<table>
+  <thead><tr><th>Instance</th><th>vCPUs</th><th>RAM</th><th>On-Demand $/hr</th><th>$/hr + 15%</th><th>Cost/Image</th><th>Break-Even</th></tr></thead>
+  <tbody>
+    <tr><td>c7i.xlarge</td><td>4</td><td>8 GB</td><td>$0.1785</td><td>$0.2053</td><td>$0.0002221</td><td>156 img/hr</td></tr>
+    <tr><td>c7i.2xlarge</td><td>8</td><td>16 GB</td><td>$0.3570</td><td>$0.4105</td><td>$0.0004439</td><td>312 img/hr</td></tr>
+    <tr><td>c7i.4xlarge</td><td>16</td><td>32 GB</td><td>$0.7140</td><td>$0.8211</td><td>$0.0008877</td><td>625 img/hr</td></tr>
+    <tr style="background:#F0F2F4"><td>Serverless</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>$0.0023791</td><td>&mdash;</td></tr>
+  </tbody>
+</table>
+
+<!-- Top Predictions -->
+<div class="chart-box">
+  <h2>Top Predicted Classes (Managed Lambda)</h2>
+  <div style="margin-top:12px;">
+    <div class="pred-bar"><span class="label">valley</span><div class="bar" style="width:100%"></div><span class="count">95 images</span></div>
+    <div class="pred-bar"><span class="label">alp</span><div class="bar" style="width:100%"></div><span class="count">95 images</span></div>
+    <div class="pred-bar"><span class="label">seashore</span><div class="bar" style="width:94%"></div><span class="count">90 images</span></div>
+    <div class="pred-bar"><span class="label">promontory</span><div class="bar" style="width:94%"></div><span class="count">90 images</span></div>
+    <div class="pred-bar"><span class="label">breakwater</span><div class="bar" style="width:73%"></div><span class="count">70 images</span></div>
+    <div class="pred-bar"><span class="label">cliff</span><div class="bar" style="width:73%"></div><span class="count">70 images</span></div>
+    <div class="pred-bar"><span class="label">lakeside</span><div class="bar" style="width:68%"></div><span class="count">65 images</span></div>
+    <div class="pred-bar"><span class="label">suspension bridge</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+    <div class="pred-bar"><span class="label">volcano</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+    <div class="pred-bar"><span class="label">pier</span><div class="bar" style="width:63%"></div><span class="count">60 images</span></div>
+  </div>
+  <div class="desc">Top 10 ImageNet classes predicted across 2,540 managed Lambda invocations. Bar width proportional to the most frequent class (valley, 95 images).</div>
+</div>
+
+<!-- ================== PLATFORM CONFIGURATIONS ================== -->
+<div class="section-hdr"><h2>Platform Configurations</h2></div>
+
+<h3 class="sub-title">Hardware &amp; OS Configuration</h3>
+<table>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <tbody>
+    <tr><td>CPU Model</td><td>Intel(R) Xeon(R) Platinum 8488C</td><td>Intel(R) Xeon(R) Processor @ 2.50GHz</td></tr>
+    <tr><td>Architecture</td><td>x86_64</td><td>x86_64</td></tr>
+    <tr><td>Logical vCPUs</td><td>4</td><td>4</td></tr>
+    <tr><td>Lambda Memory (MB)</td><td>4096</td><td>7076</td></tr>
+    <tr><td>OpenVINO Device</td><td>Intel(R) Xeon(R) Platinum 8488C</td><td>Intel(R) Xeon(R) Processor @ 2.50GHz</td></tr>
+    <tr><td>Python Runtime</td><td>3.12.13</td><td>3.12.13</td></tr>
+  </tbody>
+</table>
+
+<h3 class="sub-title">Full lscpu Details</h3>
+<table>
+  <thead><tr><th>lscpu Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <tbody>
+    <tr style="font-weight:600"><td>Architecture</td><td>x86_64</td><td>x86_64</td></tr>
+    <tr style="font-weight:600"><td>CPU(s)</td><td>8</td><td>4</td></tr>
+    <tr style="font-weight:600"><td>Model name</td><td>Intel(R) Xeon(R) Platinum 8488C</td><td>Intel(R) Xeon(R) Processor @ 2.50GHz</td></tr>
+    <tr style="font-weight:600"><td><span title="Notable CPU instruction set extensions relevant to ML inference (AMX, AVX-512, etc.)" style="cursor:help;border-bottom:1px dotted currentColor">Flags (notable extensions)</span></td><td>Intel AMX (Tile Matrix), AMX INT8, AMX BF16, AVX-512 VNNI (INT8), AVX-512 BF16, AVX-512 FP16, AVX-512, AVX-512 DQ, AVX-512 BW, AVX-512 VL, AVX-512 VBMI2, AVX VNNI, AVX2, AVX, AES-NI, SHA-NI, RDRAND</td><td>AVX2, AVX, AES-NI, RDRAND</td></tr>
+  </tbody>
+</table>
+<p class="note">Lambda serverless does not expose CPU utilization in the console. Use <strong>CloudWatch Metrics</strong> (Monitoring tab &rarr; Invocations, Duration, Throttles, ConcurrentExecutions) and <strong>CloudWatch Logs</strong> for per-invocation CPU details. The lscpu output above is captured at runtime inside the Lambda container.</p>
+
+<h3 class="sub-title">VM &amp; Lambda Configuration</h3>
+<table>
+  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <tbody>
+    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td></tr>
+    <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td></tr>
+    <tr><td>Container Image</td><td colspan="2" style="text-align:center">Custom Docker (ECR) &mdash; ResNet-50 v1.5 (INT8, OpenVINO IR) INT8 via OpenVINO</td></tr>
+    <tr><td>Model Format</td><td colspan="2" style="text-align:center">OpenVINO IR (INT8 quantized)</td></tr>
+    <tr><td>Batch Size</td><td colspan="2" style="text-align:center">16 images/batch &times; 4 concurrent instances</td></tr>
+    <tr><td>Images per Batch</td><td colspan="2" style="text-align:center">508 images &times; 5 iterations = 2,540 invocations per mode</td></tr>
+    <tr><td>Region</td><td colspan="2" style="text-align:center">us-east-1</td></tr>
+  </tbody>
+</table>
+
+</div>
+
+<footer>Generated by benchmark.py &mdash; ResNet-50 v1.5 INT8 Lambda Managed Instance Benchmark &mdash; 2026-05-06 19:19:36 UTC</footer>
+
+<script>
+var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.85)';
+var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
+var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
+
+// CONFIG_HTML removed
+
+/* Normalization: 'standard' (A = 1.0x baseline), 'managed' (B = 1.0x), or 'geomean' (1.0x = sqrt(A*B)). */
+function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt, baselineMode, yMaxOverride) {
+  baselineMode = baselineMode || 'geomean';
+  var normA, normB;
+  if (baselineMode === 'standard') {
+    normA = 1.0;
+    normB = valA !== 0 ? +(valB / valA).toFixed(3) : 0;
+  } else if (baselineMode === 'managed') {
+    normB = 1.0;
+    normA = valB !== 0 ? +(valA / valB).toFixed(3) : 0;
+  } else {
+    var gm = Math.sqrt(valA * valB);
+    normA = gm !== 0 ? +(valA / gm).toFixed(3) : 0;
+    normB = gm !== 0 ? +(valB / gm).toFixed(3) : 0;
+  }
+  var vals = [normA, normB];
+  var yMax;
+  if (typeof yMaxOverride === 'number' && yMaxOverride > 0) {
+    yMax = yMaxOverride;
+  } else {
+    yMax = Math.max.apply(null, vals) * 1.25;
+    if (yMax < 1.5) yMax = 1.5;
+  }
+  var speedup;
+  if (unit === 'img/sec') {
+    speedup = valA !== 0 ? valB / valA : 0;
+  } else {
+    speedup = valB !== 0 ? valA / valB : 0;
+  }
+  var plugin = {
+    id: 'vl_' + id,
+    afterDatasetsDraw: function(chart) {
+      var ctx = chart.ctx, meta = chart.getDatasetMeta(0);
+      ctx.save(); ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      // (raw values removed - only speedup badge shown)
+      if (speedup > 1 && isFinite(speedup)) {
+        var area = chart.chartArea;
+        var cx = (area.left + area.right) / 2;
+        var cy = area.top + 16;
+        var text = speedup.toFixed(2) + 'x speedup';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        var tw = ctx.measureText(text).width;
+        var pad = 10;
+        var rx = cx - tw/2 - pad, ry = cy - 10, rw = tw + pad*2, rh = 22, radius = 4;
+        ctx.beginPath();
+        ctx.moveTo(rx + radius, ry);
+        ctx.lineTo(rx + rw - radius, ry);
+        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + radius);
+        ctx.lineTo(rx + rw, ry + rh - radius);
+        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - radius, ry + rh);
+        ctx.lineTo(rx + radius, ry + rh);
+        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - radius);
+        ctx.lineTo(rx, ry + radius);
+        ctx.quadraticCurveTo(rx, ry, rx + radius, ry);
+        ctx.closePath();
+        ctx.fillStyle = '#28A745';
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, cx, cy + 1);
+      }
+      ctx.restore();
+    }
+  };
+  new Chart(document.getElementById(id), {
+    type: 'bar',
+    data: {
+      labels: [lblA, lblB],
+      datasets: [{
+        data: [normA, normB],
+        backgroundColor: [bgA, bgB],
+        borderColor: [colorA, colorB],
+        borderWidth: 1,
+        barPercentage: 0.55,
+        categoryPercentage: 0.65
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: function(c) { var raw = [valA,valB][c.dataIndex]; return fmt(raw) + ' (' + c.parsed.y.toFixed(2) + ')'; } } },
+        annotation: { annotations: { base: { type: 'line', yMin: 1, yMax: 1, borderColor: '#999', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '1.0', position: 'start', backgroundColor: 'rgba(0,0,0,0.55)', color: '#fff', font: { size: 9 } } } } }
+      },
+      scales: {
+        x: { grid: { display: false } },
+        y: { min: 0, max: yMax, title: { display: true, text: baselineMode === 'standard' ? 'Normalized (Standard Serverless = 1.0)' : (baselineMode === 'managed' ? 'Normalized (Managed = 1.0)' : 'Normalized (1.0 = geometric mean)'), font: { weight: 'bold', size: 11 } }, ticks: { callback: function(v) { return v.toFixed(1); } } }
+      }
+    },
+    plugins: [plugin]
+  });
+
+  // Config strip injection removed
+}
+
+var fmtMs = function(v) { return v.toLocaleString(undefined, {maximumFractionDigits:2}) + ' ms'; };
+var fmtSec = function(v) { return v.toFixed(2) + ' img/s'; };
+var fmtUsd = function(v) { return '$' + v.toFixed(8); };
+
+/* Section 1: Managed vs Standard (Standard Serverless = 1.0x baseline; Standard on left, Managed on right) */
+twoBar('s1_inf_avg', 'Standard Serverless', 'Managed (Intel)', 1922.76, 342.15, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_inf_tot', 'Standard Serverless', 'Managed (Intel)', 19441.2, 3741.62, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_model', 'Standard Serverless', 'Managed (Intel)', 0.0, 0.0, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_e2e', 'Standard Serverless', 'Managed (Intel)', 19703.07, 3891.1, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'ms', fmtMs, 'standard', 1.2);
+twoBar('s1_throughput', 'Standard Serverless', 'Managed (Intel)', 1000/19703.07, 1000/3891.1, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'img/sec', fmtSec, 'standard');
+twoBar('s1_cost', 'Standard Serverless', 'Managed (Intel)', 0.0023791251941789153, 0.00022598239627254782, BLUE2, BLUE2_BG, BLUE, BLUE_BG, 'USD', fmtUsd, 'standard', 1.2);
+
+/* Break-Even chart */
+(function() {
+  var pts = [];
+  for (var n = 0; n <= 3000; n += 100) {
+    pts.push({ n: n, m: 0.205275 + n * 0.00000002, s: n * 0.0022693926858697844 });
+  }
+  var labels = pts.map(function(p) { return p.n; });
+  new Chart(document.getElementById('s2_breakeven'), {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Managed (EC2+15%)', data: pts.map(function(p) { return p.m; }), borderColor: BLUE, backgroundColor: 'rgba(0,104,181,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 },
+        { label: 'Serverless', data: pts.map(function(p) { return p.s; }), borderColor: GRAY, backgroundColor: 'rgba(108,117,125,0.05)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 2 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top' },
+        annotation: { annotations: { brk: { type: 'line', xMin: 1, xMax: 1, borderColor: '#DC3545', borderWidth: 2, borderDash: [6,4], label: { display: true, content: '90 img/hr', position: 'start', backgroundColor: '#DC3545', color: '#fff', font: { size: 11 } } } } }
+      },
+      scales: {
+        x: { title: { display: true, text: 'Images per Hour' }, ticks: { maxTicksLimit: 10 } },
+        y: { beginAtZero: true, title: { display: true, text: 'Cost per Hour (USD)' }, ticks: { callback: function(v) { return '$' + v.toFixed(2); } } }
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

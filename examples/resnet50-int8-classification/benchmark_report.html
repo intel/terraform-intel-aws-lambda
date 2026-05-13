@@ -93,9 +93,9 @@
   .chart-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:20px}
   .chart-box h2{font-size:1.05rem;margin-bottom:10px;color:var(--blue)}
   .chart-box .desc{font-size:.82rem;color:#555;margin-top:10px;border-top:1px solid var(--border);padding-top:8px}
-  .cw{position:relative;width:100%;height:260px}
+  .cw{position:relative;width:100%;height:280px}
   .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
-  @media(max-width:768px){.chart-row{grid-template-columns:1fr} .cw{height:220px}}
+  @media(max-width:768px){.chart-row{grid-template-columns:1fr} .cw{height:280px}}
   h3.sub-title{font-size:1rem;color:#333;margin:22px 0 10px}
   table{width:100%;border-collapse:collapse;margin-bottom:20px}
   th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--border);font-size:.87rem}
@@ -112,6 +112,7 @@
   .pred-bar .label{font-size:.85rem;min-width:160px}
   .pred-bar .count{font-size:.8rem;color:var(--muted)}
   footer{text-align:center;color:var(--muted);font-size:.78rem;padding:20px 0;border-top:1px solid var(--border);margin-top:28px}
+
 </style>
 </head>
 <body>
@@ -198,12 +199,12 @@
   <div class="chart-box">
     <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_inf_avg"></canvas></div>
-    <div class="desc">Average time for a single forward pass through the ResNet-50 model. Each image runs 10 iterations; this is the mean of those iterations.</div>
+    <div class="desc">Median inference time for a single model forward pass, measured from input tensor submission to output tensor return.</div>
   </div>
   <div class="chart-box">
     <h2>Inference Latency (total) &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_inf_tot"></canvas></div>
-    <div class="desc">Total inference time per image across all 10 iterations. Reflects cumulative compute cost of repeated model execution.</div>
+    <div class="desc">Sum of all per-iteration inference times for a single image. Calculated as median iteration latency multiplied by the number of iterations.</div>
   </div>
 </div>
 
@@ -379,6 +380,8 @@ var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.85)';
 var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
 var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 
+// CONFIG_HTML removed
+
 /* Normalization: 'standard' (A = 1.0x baseline), 'managed' (B = 1.0x), or 'geomean' (1.0x = sqrt(A*B)). */
 function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt, baselineMode, yMaxOverride) {
   baselineMode = baselineMode || 'geomean';
@@ -402,21 +405,45 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
     yMax = Math.max.apply(null, vals) * 1.25;
     if (yMax < 1.5) yMax = 1.5;
   }
+  var speedup;
+  if (unit === 'img/sec') {
+    speedup = valA !== 0 ? valB / valA : 0;
+  } else {
+    speedup = valB !== 0 ? valA / valB : 0;
+  }
   var plugin = {
     id: 'vl_' + id,
     afterDatasetsDraw: function(chart) {
       var ctx = chart.ctx, meta = chart.getDatasetMeta(0);
       ctx.save(); ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-      meta.data.forEach(function(bar, i) {
-        var raw = [valA, valB][i];
-        var norm = chart.data.datasets[0].data[i];
-        ctx.fillStyle = '#111';
-        ctx.fillText(fmt(raw), bar.x, bar.y - 20);
+      // (raw values removed - only speedup badge shown)
+      if (speedup > 1 && isFinite(speedup)) {
+        var area = chart.chartArea;
+        var cx = (area.left + area.right) / 2;
+        var cy = area.top + 16;
+        var text = speedup.toFixed(2) + 'x speedup';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        var tw = ctx.measureText(text).width;
+        var pad = 10;
+        var rx = cx - tw/2 - pad, ry = cy - 10, rw = tw + pad*2, rh = 22, radius = 4;
+        ctx.beginPath();
+        ctx.moveTo(rx + radius, ry);
+        ctx.lineTo(rx + rw - radius, ry);
+        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + radius);
+        ctx.lineTo(rx + rw, ry + rh - radius);
+        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - radius, ry + rh);
+        ctx.lineTo(rx + radius, ry + rh);
+        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - radius);
+        ctx.lineTo(rx, ry + radius);
+        ctx.quadraticCurveTo(rx, ry, rx + radius, ry);
+        ctx.closePath();
         ctx.fillStyle = '#28A745';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(norm.toFixed(2), bar.x, bar.y - 6);
-        ctx.font = 'bold 11px sans-serif';
-      });
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, cx, cy + 1);
+      }
       ctx.restore();
     }
   };
@@ -447,6 +474,8 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
     },
     plugins: [plugin]
   });
+
+  // Config strip injection removed
 }
 
 var fmtMs = function(v) { return v.toLocaleString(undefined, {maximumFractionDigits:2}) + ' ms'; };

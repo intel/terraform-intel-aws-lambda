@@ -22,6 +22,7 @@ import glob
 import html
 import json
 import os
+import statistics
 import sys
 import time
 import uuid
@@ -227,13 +228,14 @@ def compute_breakeven(managed_results, standard_results,
     Serverless: per-GB-second duration + per-request.
     Break-even N = hourly_fixed / (serverless_per_image - managed_per_request).
     """
-    avg_s_sec = (sum(r["timing_ms"].get("total", 0) for r in standard_results)
-                 / max(len(standard_results), 1)) / 1000.0
+    median_s_sec = statistics.median(
+        [r["timing_ms"].get("total", 0) for r in standard_results]
+    ) / 1000.0 if standard_results else 0.0
     mem_gb = (standard_results[0].get("lambda_memory_mb", 4096) / 1024.0
               if standard_results else 4.0)
 
     managed_fixed_hourly = managed_hourly_rate * (1 + mgmt_fee_pct)
-    serverless_per_image = avg_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
+    serverless_per_image = median_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
     denominator = serverless_per_image - managed_req_rate
     breakeven = int(managed_fixed_hourly / denominator) if denominator > 0 else 0
 
@@ -269,13 +271,15 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
         ("c7i.2xlarge", 8, 16),
         ("c7i.4xlarge", 16, 32),
     ]
-    avg_m_sec = (sum(r["timing_ms"].get("total", 0) for r in managed_results)
-                 / max(len(managed_results), 1)) / 1000.0
-    avg_s_sec = (sum(r["timing_ms"].get("total", 0) for r in standard_results)
-                 / max(len(standard_results), 1)) / 1000.0
+    median_m_sec = statistics.median(
+        [r["timing_ms"].get("total", 0) for r in managed_results]
+    ) / 1000.0 if managed_results else 0.0
+    median_s_sec = statistics.median(
+        [r["timing_ms"].get("total", 0) for r in standard_results]
+    ) / 1000.0 if standard_results else 0.0
     mem_gb = (managed_results[0].get("lambda_memory_mb", 4096) / 1024.0
               if managed_results else 4.0)
-    s_per_image = avg_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
+    s_per_image = median_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
 
     region_map = {
         "us-east-1": "US East (N. Virginia)",
@@ -327,7 +331,7 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
                     break
 
             if hourly:
-                inst_cost = avg_m_sec * (hourly / 3600.0)
+                inst_cost = median_m_sec * (hourly / 3600.0)
                 mgmt = inst_cost * mgmt_fee_pct
                 per_image = inst_cost + mgmt + managed_req_rate
                 hourly_with_fee = hourly * (1 + mgmt_fee_pct)
@@ -515,12 +519,12 @@ def run_benchmark(args):
                 wall_store.append(wall_s)
                 store.extend(results)
                 if results:
-                    avgs = [r["timing_ms"].get("inference_avg_per_iteration", 0) for r in results]
+                    medians = [r["timing_ms"].get("inference_median_per_iteration", 0) for r in results]
                     totals = [r["timing_ms"].get("total", 0) for r in results]
                     print(
                         f"  {label}: {len(results)}/{batch_size} ok  "
-                        f"inference_avg={sum(avgs)/len(avgs):.1f}ms  "
-                        f"total_avg={sum(totals)/len(totals):.1f}ms  "
+                        f"inference_median={statistics.median(medians):.1f}ms  "
+                        f"total_median={statistics.median(totals):.1f}ms  "
                         f"wall={wall_s:.1f}s"
                     )
                 if timed_out:
@@ -543,9 +547,9 @@ def run_benchmark(args):
                     wall_s = time.time() - t_start
                     wall_store.append(wall_s)
                     store.append(result)
-                    avg = result["timing_ms"].get("inference_avg_per_iteration", 0)
+                    med = result["timing_ms"].get("inference_median_per_iteration", 0)
                     total = result["timing_ms"].get("total", 0)
-                    print(f"  {label}: inference_avg={avg:.1f}ms  total={total:.1f}ms  wall={wall_s:.1f}s")
+                    print(f"  {label}: inference_median={med:.1f}ms  total={total:.1f}ms  wall={wall_s:.1f}s")
                 except TimeoutError:
                     print(f"  {label}: TIMEOUT")
 
@@ -637,15 +641,15 @@ def print_results(managed, standard, batch_size=1,
     standard_wall_times = standard_wall_times or []
     cost = cost or {}
 
-    def avg(results, key):
+    def med(results, key):
         vals = [r["timing_ms"].get(key, 0) for r in results]
-        return sum(vals) / len(vals) if vals else 0
+        return statistics.median(vals) if vals else 0
 
     def total_sum(results, key):
         return sum(r["timing_ms"].get(key, 0) for r in results)
 
     metrics = [
-        ("Inference (avg/iter)", "inference_avg_per_iteration"),
+        ("Inference (median/iter)", "inference_median_per_iteration"),
         ("Inference (total)",    "inference_total"),
         ("Preprocessing",       "preprocess"),
         ("Model Load",          "model_load"),
@@ -695,14 +699,14 @@ def print_results(managed, standard, batch_size=1,
                 print(f"  {k:<30} {mv:<35} {sv:<35}")
             print(f"  {'-' * 30} {'-' * 35} {'-' * 35}")
 
-    # --- Per-image average metrics ---
-    print(f"\n  Per-Image Averages (across all invocations):")
+    # --- Per-image median metrics ---
+    print(f"\n  Per-Image Medians (across all invocations):")
     print(f"  {'Metric':<25} {'Managed (ms)':>14} {'Standard (ms)':>14} {'Speedup':>10}")
     print(f"  {'-' * 25} {'-' * 14} {'-' * 14} {'-' * 10}")
 
     for label, key in metrics:
-        m = avg(managed, key)
-        s = avg(standard, key)
+        m = med(managed, key)
+        s = med(standard, key)
         speedup = s / m if m > 0 else float("inf")
         print(f"  {label:<25} {m:>14.1f} {s:>14.1f} {speedup:>9.2f}x")
 
@@ -851,9 +855,9 @@ def generate_html_report(managed, standard, batch_size=1,
 
 
     # --- helpers --------------------------------------------------------
-    def _avg(results, key):
+    def _med(results, key):
         vals = [r["timing_ms"].get(key, 0) for r in results]
-        return round(sum(vals) / len(vals), 2) if vals else 0
+        return round(statistics.median(vals), 2) if vals else 0
 
     def _total(results, key):
         return round(sum(r["timing_ms"].get(key, 0) for r in results), 2)
@@ -862,21 +866,21 @@ def generate_html_report(managed, standard, batch_size=1,
         """Speedup: b / a (higher means a is faster)."""
         return round(b / a, 2) if a > 0 else 0
 
-    # --- per-image averages ---
-    m_inf_avg = _avg(managed, "inference_avg_per_iteration")
-    s_inf_avg = _avg(standard, "inference_avg_per_iteration")
-    m_inf_tot = _avg(managed, "inference_total")
-    s_inf_tot = _avg(standard, "inference_total")
-    m_preproc = _avg(managed, "preprocess")
-    s_preproc = _avg(standard, "preprocess")
-    m_model   = _avg(managed, "model_load")
-    s_model   = _avg(standard, "model_load")
-    m_dl      = _avg(managed, "download")
-    s_dl      = _avg(standard, "download")
-    m_ul      = _avg(managed, "upload")
-    s_ul      = _avg(standard, "upload")
-    m_e2e     = _avg(managed, "total")
-    s_e2e     = _avg(standard, "total")
+    # --- per-image medians ---
+    m_inf_avg = _med(managed, "inference_median_per_iteration")
+    s_inf_avg = _med(standard, "inference_median_per_iteration")
+    m_inf_tot = _med(managed, "inference_total")
+    s_inf_tot = _med(standard, "inference_total")
+    m_preproc = _med(managed, "preprocess")
+    s_preproc = _med(standard, "preprocess")
+    m_model   = _med(managed, "model_load")
+    s_model   = _med(standard, "model_load")
+    m_dl      = _med(managed, "download")
+    s_dl      = _med(standard, "download")
+    m_ul      = _med(managed, "upload")
+    s_ul      = _med(standard, "upload")
+    m_e2e     = _med(managed, "total")
+    s_e2e     = _med(standard, "total")
 
     m_total_sum = _total(managed, "total")
     s_total_sum = _total(standard, "total")
@@ -943,7 +947,7 @@ def generate_html_report(managed, standard, batch_size=1,
 
     # --- Detailed metric table rows (Section 1) ---
     s1_metrics = [
-        ("Inference (avg/iter)", m_inf_avg, s_inf_avg),
+        ("Inference (median/iter)", m_inf_avg, s_inf_avg),
         ("Inference (total)", m_inf_tot, s_inf_tot),
         ("Preprocessing", m_preproc, s_preproc),
         ("Model Load", m_model, s_model),
@@ -1005,9 +1009,9 @@ def generate_html_report(managed, standard, batch_size=1,
   .chart-box{{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:20px}}
   .chart-box h2{{font-size:1.05rem;margin-bottom:10px;color:var(--blue)}}
   .chart-box .desc{{font-size:.82rem;color:#555;margin-top:10px;border-top:1px solid var(--border);padding-top:8px}}
-  .cw{{position:relative;width:100%;height:260px}}
+  .cw{{position:relative;width:100%;height:280px}}
   .chart-row{{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}}
-  @media(max-width:768px){{.chart-row{{grid-template-columns:1fr}} .cw{{height:220px}}}}
+  @media(max-width:768px){{.chart-row{{grid-template-columns:1fr}} .cw{{height:280px}}}}
   h3.sub-title{{font-size:1rem;color:#333;margin:22px 0 10px}}
   table{{width:100%;border-collapse:collapse;margin-bottom:20px}}
   th,td{{padding:9px 12px;text-align:right;border-bottom:1px solid var(--border);font-size:.87rem}}
@@ -1024,6 +1028,7 @@ def generate_html_report(managed, standard, batch_size=1,
   .pred-bar .label{{font-size:.85rem;min-width:160px}}
   .pred-bar .count{{font-size:.8rem;color:var(--muted)}}
   footer{{text-align:center;color:var(--muted);font-size:.78rem;padding:20px 0;border-top:1px solid var(--border);margin-top:28px}}
+
 </style>
 </head>
 <body>
@@ -1110,12 +1115,12 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="chart-box">
     <h2>Inference Latency per Iteration &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_inf_avg"></canvas></div>
-    <div class="desc">Average time for a single forward pass through the ResNet-50 model. Each image runs {iters} iterations; this is the mean of those iterations.</div>
+    <div class="desc">Median inference time for a single model forward pass, measured from input tensor submission to output tensor return.</div>
   </div>
   <div class="chart-box">
     <h2>Inference Latency (total) &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_inf_tot"></canvas></div>
-    <div class="desc">Total inference time per image across all {iters} iterations. Reflects cumulative compute cost of repeated model execution.</div>
+    <div class="desc">Sum of all per-iteration inference times for a single image. Calculated as median iteration latency multiplied by the number of iterations.</div>
   </div>
 </div>
 
@@ -1147,7 +1152,7 @@ def generate_html_report(managed, standard, batch_size=1,
 <p class="note" style="margin-top:6px"><strong>Pricing disclaimer:</strong> All cost figures and pricing rates are reflective of the date of generation of this report ({html.escape(timestamp)}). AWS pricing may change over time; verify current rates at <a href="https://aws.amazon.com/lambda/pricing/" target="_blank">aws.amazon.com/lambda/pricing</a>.</p>
 
 <!-- Tables -->
-<h3 class="sub-title">Detailed Per-Image Average Metrics</h3>
+<h3 class="sub-title">Detailed Per-Image Median Metrics</h3>
 <table>
   <thead><tr><th>Metric</th><th>Managed (ms)</th><th>Standard (ms)</th><th>Speedup</th></tr></thead>
   <tbody>
@@ -1254,6 +1259,8 @@ var BLUE='#0068B5',BLUE_BG='rgba(0,104,181,0.85)';
 var BLUE2='#00C7FD',BLUE2_BG='rgba(0,199,253,0.7)';
 var GRAY='#6C757D',GRAY_BG='rgba(108,117,125,0.5)';
 
+// CONFIG_HTML removed
+
 /* Normalization: 'standard' (A = 1.0x baseline), 'managed' (B = 1.0x), or 'geomean' (1.0x = sqrt(A*B)). */
 function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt, baselineMode, yMaxOverride) {{
   baselineMode = baselineMode || 'geomean';
@@ -1277,21 +1284,45 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
     yMax = Math.max.apply(null, vals) * 1.25;
     if (yMax < 1.5) yMax = 1.5;
   }}
+  var speedup;
+  if (unit === 'img/sec') {{
+    speedup = valA !== 0 ? valB / valA : 0;
+  }} else {{
+    speedup = valB !== 0 ? valA / valB : 0;
+  }}
   var plugin = {{
     id: 'vl_' + id,
     afterDatasetsDraw: function(chart) {{
       var ctx = chart.ctx, meta = chart.getDatasetMeta(0);
       ctx.save(); ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-      meta.data.forEach(function(bar, i) {{
-        var raw = [valA, valB][i];
-        var norm = chart.data.datasets[0].data[i];
-        ctx.fillStyle = '#111';
-        ctx.fillText(fmt(raw), bar.x, bar.y - 20);
+      // (raw values removed - only speedup badge shown)
+      if (speedup > 1 && isFinite(speedup)) {{
+        var area = chart.chartArea;
+        var cx = (area.left + area.right) / 2;
+        var cy = area.top + 16;
+        var text = speedup.toFixed(2) + 'x speedup';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        var tw = ctx.measureText(text).width;
+        var pad = 10;
+        var rx = cx - tw/2 - pad, ry = cy - 10, rw = tw + pad*2, rh = 22, radius = 4;
+        ctx.beginPath();
+        ctx.moveTo(rx + radius, ry);
+        ctx.lineTo(rx + rw - radius, ry);
+        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + radius);
+        ctx.lineTo(rx + rw, ry + rh - radius);
+        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - radius, ry + rh);
+        ctx.lineTo(rx + radius, ry + rh);
+        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - radius);
+        ctx.lineTo(rx, ry + radius);
+        ctx.quadraticCurveTo(rx, ry, rx + radius, ry);
+        ctx.closePath();
         ctx.fillStyle = '#28A745';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(norm.toFixed(2), bar.x, bar.y - 6);
-        ctx.font = 'bold 11px sans-serif';
-      }});
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, cx, cy + 1);
+      }}
       ctx.restore();
     }}
   }};
@@ -1322,6 +1353,8 @@ function twoBar(id, lblA, lblB, valA, valB, colorA, bgA, colorB, bgB, unit, fmt,
     }},
     plugins: [plugin]
   }});
+
+  // Config strip injection removed
 }}
 
 var fmtMs = function(v) {{ return v.toLocaleString(undefined, {{maximumFractionDigits:2}}) + ' ms'; }};
