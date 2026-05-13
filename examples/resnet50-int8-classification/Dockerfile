@@ -2,7 +2,7 @@
 # OMZ tools / openvino-telemetry 2025.x require Python >=3.9 (cancel_futures)
 FROM python:3.10-slim AS model-builder
 
-RUN pip install --no-cache-dir openvino-dev[onnx] 'torch<2.6' 'torchvision<0.21' --extra-index-url https://download.pytorch.org/whl/cpu && \
+RUN pip install --no-cache-dir 'openvino-dev[onnx]>=2024.6.0' 'torch<2.6' 'torchvision<0.21' --extra-index-url https://download.pytorch.org/whl/cpu && \
     omz_downloader --name resnet-50-pytorch -o /tmp/omz && \
     omz_converter --name resnet-50-pytorch -d /tmp/omz -o /tmp/omz_ir && \
     mkdir -p /opt/models && \

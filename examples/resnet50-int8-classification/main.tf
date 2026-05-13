@@ -103,7 +103,7 @@ module "intel_lambda_managed" {
   security_group_ids = local.security_group_ids
 
   lambda_timeout     = 300
-  lambda_memory_size = 4096
+  lambda_memory_size = 8192
 
   # S3-triggered pipeline — buckets + alias + permission + VPC endpoint
   create_s3_buckets      = true

@@ -437,8 +437,8 @@ def _process_image(bucket: str, key: str) -> dict:
                         final_predictions = preds
 
         total_inference_ms = (time.perf_counter() - t_inf_start) * 1000
-        avg_inference_ms = (
-            sum(all_iteration_times) / len(all_iteration_times)
+        median_inference_ms = (
+            float(np.median(all_iteration_times))
             if all_iteration_times else 0
         )
         total_iterations = len(all_iteration_times)
@@ -458,7 +458,7 @@ def _process_image(bucket: str, key: str) -> dict:
                 "model_load": round(model_load_ms, 3),
                 "preprocess": round(preprocess_ms, 3),
                 "inference_total": round(total_inference_ms, 3),
-                "inference_avg_per_iteration": round(avg_inference_ms, 3),
+                "inference_median_per_iteration": round(median_inference_ms, 3),
                 "inference_iterations": all_iteration_times,
             },
             "lambda_memory_mb": int(
