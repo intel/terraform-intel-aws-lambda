@@ -158,6 +158,11 @@ resource "aws_lambda_function" "this" {
   }
 
   tags = var.tags
+
+  timeouts {
+    create = "20m"
+    update = "20m"
+  }
 }
 
 ################################################################################

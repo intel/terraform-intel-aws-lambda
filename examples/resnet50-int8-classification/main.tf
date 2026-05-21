@@ -102,8 +102,10 @@ module "intel_lambda_managed" {
   subnet_ids         = var.subnet_ids
   security_group_ids = local.security_group_ids
 
+  allowed_instance_types = ["c7i.xlarge"]
+
   lambda_timeout     = 300
-  lambda_memory_size = 8192
+  #lambda_memory_size = 8192
 
   # S3-triggered pipeline — buckets + alias + permission + VPC endpoint
   create_s3_buckets      = true
@@ -194,7 +196,7 @@ resource "aws_lambda_function" "standard" {
   package_type  = "Image"
   image_uri     = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
   timeout       = 300
-  memory_size   = 7076
+  #memory_size   = 7076
   architectures = ["x86_64"]
   publish       = true
 
@@ -261,30 +263,40 @@ resource "null_resource" "combined_s3_notification" {
       REGION="${data.aws_region.current.id}"
       BUCKET="${module.intel_lambda_managed.input_bucket_name}"
       MANAGED_ARN="${module.intel_lambda_managed.lambda_alias_arn}"
+      MANAGED_FUNC="${module.intel_lambda_managed.lambda_function_name}"
+      MANAGED_ALIAS="live"
       STANDARD_FUNC="${aws_lambda_function.standard.function_name}"
       STANDARD_ALIAS="live"
       STANDARD_ARN="${aws_lambda_alias.standard_live.arn}"
 
-      # Wait for standard Lambda version to become Active
-      echo "Waiting for standard Lambda to become Active..."
-      for i in $(seq 1 40); do
-        STATE=$(aws lambda get-function --function-name "$STANDARD_FUNC" \
-                  --qualifier "$STANDARD_ALIAS" --region "$REGION" \
-                  --query Configuration.State --output text 2>&1)
-        echo "  Check $i: State=$STATE"
-        if [ "$STATE" = "Active" ]; then echo "Standard Lambda is Active"; break; fi
-        if [ "$STATE" = "Failed" ]; then
-          echo "Version failed, publishing new version..."
-          NEW_VER=$(aws lambda publish-version --function-name "$STANDARD_FUNC" \
-                      --region "$REGION" --query Version --output text 2>&1)
-          echo "Published version $NEW_VER"
-          aws lambda update-alias --function-name "$STANDARD_FUNC" \
-            --name "$STANDARD_ALIAS" --function-version "$NEW_VER" \
-            --region "$REGION" > /dev/null 2>&1
-          echo "Updated alias to version $NEW_VER"
-        fi
-        sleep 15
-      done
+      wait_for_active() {
+        local FUNC="$1" ALIAS="$2" LABEL="$3"
+        echo "Waiting for $LABEL Lambda ($FUNC:$ALIAS) to become Active..."
+        for i in $(seq 1 80); do
+          STATE=$(aws lambda get-function --function-name "$FUNC" \
+                    --qualifier "$ALIAS" --region "$REGION" \
+                    --query Configuration.State --output text 2>&1)
+          echo "  [$LABEL] Check $i: State=$STATE"
+          if [ "$STATE" = "Active" ]; then echo "$LABEL Lambda is Active"; return 0; fi
+          if [ "$STATE" = "Failed" ]; then
+            echo "[$LABEL] Version failed, publishing new version..."
+            NEW_VER=$(aws lambda publish-version --function-name "$FUNC" \
+                        --region "$REGION" --query Version --output text 2>&1)
+            echo "[$LABEL] Published version $NEW_VER"
+            aws lambda update-alias --function-name "$FUNC" \
+              --name "$ALIAS" --function-version "$NEW_VER" \
+              --region "$REGION" > /dev/null 2>&1
+            echo "[$LABEL] Updated alias to version $NEW_VER"
+          fi
+          sleep 15
+        done
+        echo "ERROR: $LABEL Lambda did not become Active in time" >&2
+        return 1
+      }
+
+      # Wait for BOTH Lambdas — managed instances can take 10-15+ min
+      wait_for_active "$MANAGED_FUNC"  "$MANAGED_ALIAS"  "managed"
+      wait_for_active "$STANDARD_FUNC" "$STANDARD_ALIAS" "standard"
 
       # Combined notification: managed/, standard/ prefixes → respective Lambdas
       CONFIG='{
