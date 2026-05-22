@@ -14,24 +14,52 @@
 #
 
 locals {
-  security_group_ids = length(var.security_group_ids) > 0 ? var.security_group_ids : [aws_security_group.lambda[0].id]
-  ecr_repo_name      = "${var.name}-resnet50-int8"
-  image_tag          = "latest"
+  ecr_repo_name = "${var.name}-resnet50-int8"
+  image_tag     = "latest"
 }
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
+data "aws_availability_zones" "available" {}
 
 ################################################################################
-# Security Group (created only if none provided)
+# VPC (single-AZ, bare minimum: 1 public + 1 private subnet, 1 NAT, 1 IGW)
+################################################################################
+
+locals {
+  azs = slice(data.aws_availability_zones.available.names, 0, 1)
+}
+
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "~> 6.0"
+
+  name = "${var.name}-vpc"
+  cidr = var.vpc_cidr
+
+  azs             = local.azs
+  private_subnets = [for k, _ in local.azs : cidrsubnet(var.vpc_cidr, 8, k)]
+  public_subnets  = [for k, _ in local.azs : cidrsubnet(var.vpc_cidr, 8, k + 4)]
+
+  enable_nat_gateway = true
+  single_nat_gateway = true
+
+  tags = merge(var.tags, {
+    Name        = "${var.name}-vpc"
+    Workload    = "resnet50-int8-classification"
+    Terraform   = "true"
+    Environment = "dev"
+  })
+}
+
+################################################################################
+# Security Group for Lambda (always created)
 ################################################################################
 
 resource "aws_security_group" "lambda" {
-  count = length(var.security_group_ids) == 0 ? 1 : 0
-
   name        = "${var.name}-lambda-sg"
   description = "Security group for Lambda Managed Instances"
-  vpc_id      = var.vpc_id
+  vpc_id      = module.vpc.vpc_id
 
   egress {
     description = "Allow all outbound traffic"
@@ -93,19 +121,19 @@ data "aws_ecr_image" "this" {
 
 module "intel_lambda_managed" {
   source = "../../"
-  vpc_id = var.vpc_id
+  vpc_id = module.vpc.vpc_id
 
   name         = "${var.name}-managed"
   package_type = "Image"
   image_uri    = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
 
-  subnet_ids         = var.subnet_ids
-  security_group_ids = local.security_group_ids
+  subnet_ids         = module.vpc.private_subnets
+  security_group_ids = [aws_security_group.lambda.id]
 
-  allowed_instance_types = ["c7i.xlarge"]
+  allowed_instance_types = ["m7i.xlarge"]
 
   lambda_timeout     = 300
-  #lambda_memory_size = 8192
+  lambda_memory_size = 8192
 
   # S3-triggered pipeline — buckets + alias + permission + VPC endpoint
   create_s3_buckets      = true
@@ -196,7 +224,7 @@ resource "aws_lambda_function" "standard" {
   package_type  = "Image"
   image_uri     = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
   timeout       = 300
-  #memory_size   = 7076
+  memory_size   = 7076
   architectures = ["x86_64"]
   publish       = true
 

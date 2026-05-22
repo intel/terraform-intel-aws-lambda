@@ -27,22 +27,15 @@ variable "tags" {
 
 ################################################################################
 # VPC
+#
+# This example provisions its own minimal VPC (single AZ, 1 public + 1 private
+# subnet, 1 NAT Gateway, 1 Internet Gateway). No VPC inputs are required.
 ################################################################################
 
-variable "vpc_id" {
-  description = "ID of the existing VPC."
+variable "vpc_cidr" {
+  description = "CIDR block for the VPC created by this example."
   type        = string
-}
-
-variable "subnet_ids" {
-  description = "List of existing private subnet IDs."
-  type        = list(string)
-}
-
-variable "security_group_ids" {
-  description = "List of existing security group IDs. If empty, a new one is created."
-  type        = list(string)
-  default     = []
+  default     = "10.0.0.0/16"
 }
 
 ################################################################################

@@ -64,4 +64,28 @@ output "standard_alias_arn" {
   value       = aws_lambda_alias.standard_live.arn
 }
 
+################################################################################
+# VPC Outputs
+################################################################################
+
+output "vpc_id" {
+  description = "ID of the VPC created by this example."
+  value       = module.vpc.vpc_id
+}
+
+output "private_subnet_ids" {
+  description = "Private subnet IDs (Lambda + managed instances attach here)."
+  value       = module.vpc.private_subnets
+}
+
+output "public_subnet_ids" {
+  description = "Public subnet IDs (host the NAT Gateway)."
+  value       = module.vpc.public_subnets
+}
+
+output "nat_gateway_public_ips" {
+  description = "Elastic IPs of the NAT Gateway used for outbound traffic."
+  value       = module.vpc.nat_public_ips
+}
+
 
