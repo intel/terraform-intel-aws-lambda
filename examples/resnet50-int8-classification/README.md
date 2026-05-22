@@ -70,7 +70,8 @@ Both functions share the same container image, S3 buckets, and handler code. The
 - **Terraform** >= 1.0
 - **Docker** (for building the Lambda container image)
 - **Python** >= 3.8 with `pip`
-- An existing **VPC** with private subnets (and NAT Gateway for outbound internet access)
+
+> The example provisions its own minimal VPC (single AZ, 1 public + 1 private subnet, 1 NAT Gateway, 1 Internet Gateway) — no existing networking is required.
 
 ---
 
@@ -78,11 +79,10 @@ Both functions share the same container image, S3 buckets, and handler code. The
 
 ```
 resnet50-int8-classification/
-├── main.tf                  # Terraform config (both Lambda functions)
+├── main.tf                  # Terraform config (VPC + both Lambda functions)
 ├── variables.tf             # Input variables
 ├── outputs.tf               # Terraform outputs
 ├── versions.tf              # Provider requirements
-├── terraform.tfvars.example # Example variable values
 ├── Dockerfile               # Container image (ResNet-50 INT8 + OpenVINO)
 ├── benchmark.py             # Benchmarking script
 ├── download_images.py       # Helper to download test images
@@ -114,39 +114,25 @@ This downloads 500 JPEG images (640×480) into `images/`.
 ### Step 3: Configure Terraform Variables
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-```
-
-Edit `terraform.tfvars`:
-
-> [!IMPORTANT]
-> You must provide your own existing AWS networking values for this deployment:
-> - `vpc_id`: your target VPC ID
-> - `subnet_ids`: private subnet IDs in that VPC (recommended in at least two AZs)
->
-> Use **private subnets with a NAT Gateway** for outbound internet access. The Lambda managed instances need outbound connectivity to reach S3 and other AWS services. Your local machine does not need direct network access to these subnets — the benchmark script communicates entirely via AWS APIs (S3, Lambda) using your configured AWS credentials.
-
-```hcl
+cat > terraform.tfvars <<'EOF'
 owner_email = "your.email@domain.com"  # REQUIRED: used for resource tagging
 
 region = "us-east-1"
 name   = "intel-lambda-resnet50"
 
-vpc_id = "vpc-xxxxxxxxxxxxxxxxx"  # REQUIRED: replace with your existing VPC ID
-
-subnet_ids = [
-  "subnet-xxxxxxxxxxxxxxxxx",  # REQUIRED: your private subnet IDs
-  "subnet-yyyyyyyyyyyyyyyyy",
-]
-
-security_group_ids = []
+# Optional: override the VPC CIDR (default 10.0.0.0/16)
+# vpc_cidr = "10.0.0.0/16"
 
 # INT8 batched inference configuration
 batch_size    = 4   # Images per forward pass (BS4 INT8)
 num_instances = 4   # Concurrent inference threads
 
 # inference_iterations = 10
+EOF
 ```
+
+> [!NOTE]
+> This example provisions its own VPC (single AZ, 1 public + 1 private subnet, 1 NAT Gateway). Your local machine does not need direct network access to the subnets — the benchmark script communicates entirely via AWS APIs (S3, Lambda) using your configured AWS credentials.
 
 <details>
 <summary><strong>Variable Reference</strong></summary>
@@ -156,9 +142,7 @@ num_instances = 4   # Concurrent inference threads
 | `owner_email` | Yes | — | Email for resource tagging |
 | `region` | No | `us-east-1` | AWS region |
 | `name` | No | `intel-lambda-resnet50` | Name prefix for all resources |
-| `vpc_id` | Yes | — | Existing VPC ID |
-| `subnet_ids` | Yes | — | List of private subnet IDs |
-| `security_group_ids` | No | `[]` | Existing SG IDs (empty = create new) |
+| `vpc_cidr` | No | `10.0.0.0/16` | CIDR block for the VPC created by this example |
 | `input_bucket_name` | No | `""` (auto) | Custom S3 input bucket name |
 | `output_bucket_name` | No | `""` (auto) | Custom S3 output bucket name |
 | `inference_iterations` | No | `10` | Inference iterations per instance |
@@ -195,11 +179,12 @@ terraform apply
 
 This will:
 
-1. Create an **ECR repository** and build/push the Docker image (ResNet-50 v1.5 INT8 + OpenVINO Runtime)
-2. Deploy the **Managed Instance Lambda** (Intel Xeon 7i via capacity provider) using the root module
-3. Deploy a **Standard Serverless Lambda** as a baseline comparison
-4. Create **S3 input and output buckets** with event notifications
-5. Configure S3 notifications to route `managed/*` and `standard/*` uploads to the respective Lambda functions
+1. Create a minimal **VPC** (single AZ, 1 public + 1 private subnet, 1 NAT Gateway, 1 Internet Gateway)
+2. Create an **ECR repository** and build/push the Docker image (ResNet-50 v1.5 INT8 + OpenVINO Runtime)
+3. Deploy the **Managed Instance Lambda** (Intel Xeon 7i via capacity provider) using the root module
+4. Deploy a **Standard Serverless Lambda** as a baseline comparison
+5. Create **S3 input and output buckets** with event notifications
+6. Configure S3 notifications to route `managed/*` and `standard/*` uploads to the respective Lambda functions
 
 After deployment, verify the outputs:
 
