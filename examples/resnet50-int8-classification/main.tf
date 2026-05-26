@@ -23,7 +23,13 @@ data "aws_region" "current" {}
 data "aws_availability_zones" "available" {}
 
 ################################################################################
-# VPC (single-AZ, bare minimum: 1 public + 1 private subnet, 1 NAT, 1 IGW)
+# VPC (single-AZ, bare minimum: 1 public + 1 private subnet, 1 IGW)
+#
+# No NAT Gateway: the Lambda function's only runtime egress is to S3, which is
+# served by a free S3 Gateway VPC Endpoint (below). The container image is
+# pulled by the Lambda service itself (outside the customer VPC) and log
+# delivery to CloudWatch Logs likewise bypasses the function's ENI, so no
+# NAT / ECR / Logs interface endpoints are required.
 ################################################################################
 
 locals {
@@ -41,8 +47,7 @@ module "vpc" {
   private_subnets = [for k, _ in local.azs : cidrsubnet(var.vpc_cidr, 8, k)]
   public_subnets  = [for k, _ in local.azs : cidrsubnet(var.vpc_cidr, 8, k + 4)]
 
-  enable_nat_gateway = true
-  single_nat_gateway = true
+  enable_nat_gateway = false
 
   tags = merge(var.tags, {
     Name        = "${var.name}-vpc"
@@ -53,6 +58,19 @@ module "vpc" {
 }
 
 ################################################################################
+# S3 Gateway VPC Endpoint (free) — replaces the NAT Gateway for S3 egress
+################################################################################
+
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = module.vpc.vpc_id
+  service_name      = "com.amazonaws.${data.aws_region.current.id}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = module.vpc.private_route_table_ids
+
+  tags = merge(var.tags, { Name = "${var.name}-s3-endpoint" })
+}
+
+################################################################################
 # Security Group for Lambda (always created)
 ################################################################################
 
@@ -60,6 +78,17 @@ resource "aws_security_group" "lambda" {
   name        = "${var.name}-lambda-sg"
   description = "Security group for Lambda Managed Instances"
   vpc_id      = module.vpc.vpc_id
+
+  dynamic "ingress" {
+    for_each = length(var.allowed_ingress_cidrs) > 0 ? [1] : []
+    content {
+      description = "Allow inbound from allowed CIDR blocks"
+      from_port   = 0
+      to_port     = 0
+      protocol    = "-1"
+      cidr_blocks = var.allowed_ingress_cidrs
+    }
+  }
 
   egress {
     description = "Allow all outbound traffic"
@@ -133,7 +162,7 @@ module "intel_lambda_managed" {
   allowed_instance_types = ["m7i.xlarge"]
 
   lambda_timeout     = 300
-  lambda_memory_size = 8192
+  lambda_memory_size = 6144
 
   # S3-triggered pipeline — buckets + alias + permission + VPC endpoint
   create_s3_buckets      = true
@@ -224,7 +253,7 @@ resource "aws_lambda_function" "standard" {
   package_type  = "Image"
   image_uri     = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
   timeout       = 300
-  memory_size   = 7076
+  memory_size   = 6144
   architectures = ["x86_64"]
   publish       = true
 
