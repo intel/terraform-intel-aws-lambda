@@ -148,7 +148,36 @@ variable "capacity_provider_name" {
   default     = ""
 }
 
+variable "capacity_provider_max_vcpu_count" {
+  description = "Maximum number of vCPUs the Lambda Capacity Provider may scale to."
+  type        = number
+  default     = 12
+}
 
+variable "capacity_provider_scaling_mode" {
+  description = "Scaling mode for the Lambda Capacity Provider. Valid values: 'Auto' or 'Manual'."
+  type        = string
+  default     = "Manual"
+
+  validation {
+    condition     = contains(["Auto", "Manual"], var.capacity_provider_scaling_mode)
+    error_message = "capacity_provider_scaling_mode must be 'Auto' or 'Manual'."
+  }
+}
+
+variable "capacity_provider_scaling_policies" {
+  description = "List of scaling policies for the Lambda Capacity Provider. Only applied when scaling_mode = 'Manual'. Each policy: { predefined_metric_type = string, target_value = number }. Valid predefined_metric_type: 'LambdaCapacityProviderAverageCPUUtilization'."
+  type = list(object({
+    predefined_metric_type = string
+    target_value           = number
+  }))
+  default = [
+    {
+      predefined_metric_type = "LambdaCapacityProviderAverageCPUUtilization"
+      target_value           = 70
+    }
+  ]
+}
 
 ################################################################################
 # S3 Configuration (optional media pipeline)

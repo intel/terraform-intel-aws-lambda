@@ -46,6 +46,9 @@ DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
 #   3) Request charge — $0.20 per 1M requests (no per-duration GB-second fee)
 DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 c7i.xlarge on-demand us-east-1
 MANAGED_INSTANCE_MGMT_FEE_PCT = 0.15  # 15% management fee on EC2 cost
+DEFAULT_MANAGED_INSTANCE_COUNT = 3   # Capacity provider keeps this many EC2
+                                     # instances running (max_vcpu_count=12 /
+                                     # 4 vCPU per m7i.xlarge = 3 instances).
 DEFAULT_MANAGED_REQUEST_RATE = 0.20 / 1_000_000  # $0.20 per 1M requests
 
 
@@ -166,15 +169,17 @@ def estimate_costs(managed_results, standard_results,
                    serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
                    managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE,
                    managed_request_rate=DEFAULT_MANAGED_REQUEST_RATE,
-                   mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
+                   mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT,
+                   managed_instance_count=DEFAULT_MANAGED_INSTANCE_COUNT):
     """Return a dict with cost estimates for both execution modes.
 
     Serverless cost  = sum(duration_sec * memory_gb) * gb_sec_rate + n * req_rate
     Managed cost     = EC2 instance cost + 15% management fee + request charge
-      instance_cost  = sum(duration_sec) * (hourly_rate / 3600)
+      instance_cost  = sum(duration_sec) * (hourly_rate / 3600) * instance_count
       mgmt_fee       = instance_cost * 0.15
       requests       = n * request_rate
-    (No per-duration GB-second charge for managed instances.)
+    The capacity provider keeps `managed_instance_count` EC2 instances running
+    continuously, so the EC2 line item is multiplied by that count.
     """
     def _lambda_cost(results):
         total_gb_sec = 0.0
@@ -190,9 +195,9 @@ def estimate_costs(managed_results, standard_results,
     s_requests = len(standard_results) * serverless_req_rate
     s_total = s_compute + s_requests
 
-    # Managed — EC2 instance (amortised) + 15% management fee + request charge
+    # Managed — EC2 instance (amortised, × N instances) + 15% mgmt fee + requests
     m_total_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in managed_results)
-    m_instance_cost = m_total_sec * (managed_hourly_rate / 3600.0)
+    m_instance_cost = m_total_sec * (managed_hourly_rate / 3600.0) * managed_instance_count
     m_mgmt_fee = m_instance_cost * mgmt_fee_pct
     m_requests = len(managed_results) * managed_request_rate
     m_total = m_instance_cost + m_mgmt_fee + m_requests
@@ -210,6 +215,8 @@ def estimate_costs(managed_results, standard_results,
         "managed_mgmt_fee": m_mgmt_fee,
         "managed_request_cost": m_requests,
         "managed_compute_seconds": m_total_sec,
+        "managed_instance_count": managed_instance_count,
+        "managed_hourly_rate": managed_hourly_rate,
         "per_image_serverless": per_image_s,
         "per_image_managed": per_image_m,
         "savings_pct": round((1 - m_total / s_total) * 100, 1) if s_total > 0 else 0,
@@ -221,10 +228,11 @@ def compute_breakeven(managed_results, standard_results,
                       serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
                       serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
                       managed_req_rate=DEFAULT_MANAGED_REQUEST_RATE,
-                      mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
+                      mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT,
+                      managed_instance_count=DEFAULT_MANAGED_INSTANCE_COUNT):
     """Compute break-even throughput where managed becomes cheaper than serverless.
 
-    Managed: fixed hourly (EC2 * 1.15) + per-request.
+    Managed: fixed hourly (EC2 × N instances × 1.15) + per-request.
     Serverless: per-GB-second duration + per-request.
     Break-even N = hourly_fixed / (serverless_per_image - managed_per_request).
     """
@@ -234,7 +242,7 @@ def compute_breakeven(managed_results, standard_results,
     mem_gb = (standard_results[0].get("lambda_memory_mb", 4096) / 1024.0
               if standard_results else 4.0)
 
-    managed_fixed_hourly = managed_hourly_rate * (1 + mgmt_fee_pct)
+    managed_fixed_hourly = managed_hourly_rate * managed_instance_count * (1 + mgmt_fee_pct)
     serverless_per_image = median_s_sec * mem_gb * serverless_gb_sec_rate + serverless_req_rate
     denominator = serverless_per_image - managed_req_rate
     breakeven = int(managed_fixed_hourly / denominator) if denominator > 0 else 0
@@ -260,7 +268,8 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
                               serverless_gb_sec_rate=DEFAULT_SERVERLESS_GB_SECOND_RATE,
                               serverless_req_rate=DEFAULT_SERVERLESS_REQUEST_RATE,
                               managed_req_rate=DEFAULT_MANAGED_REQUEST_RATE,
-                              mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT):
+                              mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT,
+                              managed_instance_count=DEFAULT_MANAGED_INSTANCE_COUNT):
     """Query pricing for c7i instance sizes and project per-image costs.
 
     Uses measured managed-instance timing as performance baseline.
@@ -331,10 +340,10 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
                     break
 
             if hourly:
-                inst_cost = median_m_sec * (hourly / 3600.0)
+                inst_cost = median_m_sec * (hourly / 3600.0) * managed_instance_count
                 mgmt = inst_cost * mgmt_fee_pct
                 per_image = inst_cost + mgmt + managed_req_rate
-                hourly_with_fee = hourly * (1 + mgmt_fee_pct)
+                hourly_with_fee = hourly * managed_instance_count * (1 + mgmt_fee_pct)
                 denom = s_per_image - managed_req_rate
                 be = int(hourly_with_fee / denom) if denom > 0 else 0
                 results.append({
@@ -343,6 +352,7 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
                     "hourly_with_fee": round(hourly_with_fee, 4),
                     "per_image_cost": per_image,
                     "breakeven_images_per_hour": be,
+                    "managed_instance_count": managed_instance_count,
                 })
         except Exception as exc:
             print(f"  [instance-comparison] {itype} lookup failed: {exc}")
@@ -580,6 +590,7 @@ def run_benchmark(args):
         serverless_gb_sec_rate=gb_sec_rate,
         serverless_req_rate=req_rate,
         managed_hourly_rate=hourly_rate,
+        managed_instance_count=args.managed_instance_count,
     )
     cost["pricing_source"] = pricing_source
 
@@ -589,6 +600,7 @@ def run_benchmark(args):
         managed_hourly_rate=hourly_rate,
         serverless_gb_sec_rate=gb_sec_rate,
         serverless_req_rate=req_rate,
+        managed_instance_count=args.managed_instance_count,
     )
 
     # Instance size comparison
@@ -600,6 +612,7 @@ def run_benchmark(args):
             managed_results, standard_results, region=region,
             serverless_gb_sec_rate=gb_sec_rate,
             serverless_req_rate=req_rate,
+            managed_instance_count=args.managed_instance_count,
         )
 
     print_results(
@@ -738,7 +751,8 @@ def print_results(managed, standard, batch_size=1,
         print(f"  {'Metric':<35} {'Managed':>14} {'Standard':>14} {'Savings':>10}")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
         print(f"  {'Total cost':<35} ${cost['managed_total']:>13.6f} ${cost['serverless_total']:>13.6f} {cost['savings_pct']:>8.1f}%")
-        print(f"  {'  EC2 instance (amortised)':<35} ${cost['managed_instance_cost']:>13.6f} {'—':>14}")
+        n_ec2 = cost.get('managed_instance_count', DEFAULT_MANAGED_INSTANCE_COUNT)
+        print(f"  {f'  EC2 ×{n_ec2} (amortised)':<35} ${cost['managed_instance_cost']:>13.6f} {'—':>14}")
         print(f"  {'  15% management fee':<35} ${cost['managed_mgmt_fee']:>13.6f} {'—':>14}")
         print(f"  {'  Request charge':<35} ${cost['managed_request_cost']:>13.6f} {'—':>14}")
         print(f"  {'Cost per image':<35} ${cost['per_image_managed']:>13.8f} ${cost['per_image_serverless']:>13.8f}")
@@ -753,7 +767,8 @@ def print_results(managed, standard, batch_size=1,
         be = breakeven["breakeven_images_per_hour"]
         print(f"\n  Break-Even Analysis:")
         print(f"  {'-' * 75}")
-        print(f"  Managed instance fixed hourly cost (EC2 + 15%): ${breakeven['managed_fixed_hourly']:.4f}")
+        be_n_ec2 = cost.get('managed_instance_count', DEFAULT_MANAGED_INSTANCE_COUNT) if cost else DEFAULT_MANAGED_INSTANCE_COUNT
+        print(f"  Managed instance fixed hourly cost (EC2 ×{be_n_ec2} + 15%): ${breakeven['managed_fixed_hourly']:.4f}")
         print(f"  Serverless cost per image:                      ${breakeven['serverless_per_image']:.10f}")
         print(f"  Break-even throughput: {be:,} images/hour")
         print(f"  Below {be:,} img/hr → serverless is cheaper")
@@ -1146,7 +1161,7 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="chart-box">
     <h2>Cost per Image &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_cost"></canvas></div>
-    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> {len(managed):,} managed images were processed using a total of <strong>{cost.get("managed_compute_seconds", 0):,.1f} seconds ({cost.get("managed_compute_seconds", 0)/3600:.2f} hours) of cumulative EC2 instance runtime</strong> (sum of per-invocation Lambda durations on the managed instance), and {len(standard):,} standard images were processed using a total of <strong>{cost.get("serverless_gb_seconds", 0):,.1f} GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
+    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised &times; {cost.get("managed_instance_count", 1)} instances + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> {len(managed):,} managed images were processed using a total of <strong>{cost.get("managed_compute_seconds", 0):,.1f} seconds ({cost.get("managed_compute_seconds", 0)/3600:.2f} hours) of cumulative Lambda runtime</strong> (sum of per-invocation durations), with <strong>{cost.get("managed_instance_count", 1)} EC2 instances</strong> kept running by the capacity provider. {len(standard):,} standard images were processed using a total of <strong>{cost.get("serverless_gb_seconds", 0):,.1f} GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
   </div>
 </div>
 <p class="note" style="margin-top:6px"><strong>Pricing disclaimer:</strong> All cost figures and pricing rates are reflective of the date of generation of this report ({html.escape(timestamp)}). AWS pricing may change over time; verify current rates at <a href="https://aws.amazon.com/lambda/pricing/" target="_blank">aws.amazon.com/lambda/pricing</a>.</p>
@@ -1175,7 +1190,7 @@ def generate_html_report(managed, standard, batch_size=1,
   <thead><tr><th>Metric</th><th>Managed</th><th>Standard Serverless</th></tr></thead>
   <tbody>
     <tr><td>Total compute cost</td><td>${c_m_total:.6f}</td><td>${c_s_total:.6f}</td></tr>
-    <tr><td>&nbsp;&nbsp;EC2 instance (amortised)</td><td>${cost.get("managed_instance_cost", 0):.6f}</td><td>&mdash;</td></tr>
+    <tr><td>&nbsp;&nbsp;EC2 instance &times;{cost.get("managed_instance_count", 1)} (amortised)</td><td>${cost.get("managed_instance_cost", 0):.6f}</td><td>&mdash;</td></tr>
     <tr><td>&nbsp;&nbsp;15% management fee</td><td>${cost.get("managed_mgmt_fee", 0):.6f}</td><td>&mdash;</td></tr>
     <tr><td>&nbsp;&nbsp;Request charge</td><td>${cost.get("managed_request_cost", 0):.6f}</td><td>${cost.get("serverless_request_cost", 0):.6f}</td></tr>
     <tr><td>&nbsp;&nbsp;Serverless compute (GB-sec)</td><td>&mdash;</td><td>${cost.get("serverless_compute_cost", 0):.6f}</td></tr>
@@ -1446,6 +1461,12 @@ def main():
     parser.add_argument(
         "--managed-hourly-rate", type=float, default=DEFAULT_MANAGED_HOURLY_RATE,
         help=f"Managed instance hourly cost in USD (default: {DEFAULT_MANAGED_HOURLY_RATE})",
+    )
+    parser.add_argument(
+        "--managed-instance-count", type=int, default=DEFAULT_MANAGED_INSTANCE_COUNT,
+        help=("Number of EC2 instances the Lambda capacity provider keeps "
+              "running. Multiplies the managed EC2 cost line item "
+              f"(default: {DEFAULT_MANAGED_INSTANCE_COUNT})."),
     )
     parser.add_argument(
         "--serverless-gb-second-rate", type=float, default=DEFAULT_SERVERLESS_GB_SECOND_RATE,

@@ -29,13 +29,21 @@ variable "tags" {
 # VPC
 #
 # This example provisions its own minimal VPC (single AZ, 1 public + 1 private
-# subnet, 1 NAT Gateway, 1 Internet Gateway). No VPC inputs are required.
+# subnet, 1 Internet Gateway, no NAT Gateway). A free S3 Gateway VPC Endpoint
+# is attached to the private subnet's route table so the Lambda function can
+# reach S3 without NAT. No VPC inputs are required.
 ################################################################################
 
 variable "vpc_cidr" {
   description = "CIDR block for the VPC created by this example."
   type        = string
   default     = "10.0.0.0/16"
+}
+
+variable "allowed_ingress_cidrs" {
+  description = "List of CIDR blocks allowed inbound (all protocols/ports) to the Lambda security group. Set to [] to disable inbound rules."
+  type        = list(string)
+  default     = []
 }
 
 ################################################################################

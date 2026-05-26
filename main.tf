@@ -186,6 +186,12 @@ resource "aws_lambda_capacity_provider" "this" {
     allowed_instance_types = var.allowed_instance_types
   }
 
+  capacity_provider_scaling_config {
+    max_vcpu_count   = var.capacity_provider_max_vcpu_count
+    scaling_mode     = var.capacity_provider_scaling_mode
+    scaling_policies = var.capacity_provider_scaling_mode == "Manual" ? var.capacity_provider_scaling_policies : []
+  }
+
   tags = var.tags
 }
 
