@@ -79,13 +79,8 @@ output "private_subnet_ids" {
 }
 
 output "public_subnet_ids" {
-  description = "Public subnet IDs (host the NAT Gateway)."
+  description = "Public subnet IDs (Internet Gateway attached; Lambda runs in private subnets)."
   value       = module.vpc.public_subnets
-}
-
-output "nat_gateway_public_ips" {
-  description = "Elastic IPs of the NAT Gateway used for outbound traffic."
-  value       = module.vpc.nat_public_ips
 }
 
 

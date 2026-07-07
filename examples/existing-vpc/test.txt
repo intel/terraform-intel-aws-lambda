@@ -1,7 +1,0 @@
-S3 bucket is configured 
-
-User uploads file(s) to S3 bucket on console 
-
-Terraform recognizes (thru s3 variable invoke). Connected to TF through permissions for invoking lambda 
-
-Triggers Lambda function in console 

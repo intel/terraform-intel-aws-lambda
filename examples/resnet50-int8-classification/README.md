@@ -26,7 +26,7 @@ This example provides a reproducible, apples-to-apples benchmark so you can meas
 
 - **INT8 Quantised Model** — ResNet-50 v1.5 quantised to INT8 precision, maximising throughput on Intel AMX TMUL (Tile Matrix Multiply) units with negligible accuracy loss (< 0.5% top-1 on ImageNet)
 - **Batched Multi-Instance Inference** — Configurable batch size (default BS4) and concurrent inference threads (default 4) process up to 16 images per invocation cycle
-- **Hardware-Accelerated Managed Lambda** — Intel Xeon 7i (c7i.xlarge) via AWS Lambda Capacity Providers, delivering dedicated AMX-accelerated compute
+- **Hardware-Accelerated Managed Lambda** — Intel Xeon 7i (m7i.xlarge) via AWS Lambda Capacity Providers, delivering dedicated AMX-accelerated compute
 - **Automated Side-by-Side Benchmark** — One-command benchmark uploads 500 images via S3 prefix routing, collects per-image timing, and generates a detailed comparison report with cost analysis
 - **Live Cost Analysis** — Benchmark queries the AWS Pricing API for real-time rates and computes per-image cost, 24-hour projections, break-even analysis, and instance size comparisons
 - **Fully Reproducible** — Terraform provisions all infrastructure; a single `terraform destroy` tears it all down cleanly
@@ -66,12 +66,26 @@ Both functions share the same container image, S3 buckets, and handler code. The
 
 ## Prerequisites
 
-- **AWS CLI** configured with credentials (`aws configure`)
-- **Terraform** >= 1.0
-- **Docker** (for building the Lambda container image)
-- **Python** >= 3.8 with `pip`
+- **[AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)** configured with credentials (`aws configure`)
+- **[Terraform](https://developer.hashicorp.com/terraform/install)** >= 1.0
+- **[Docker](https://docs.docker.com/engine/install/)** (for building the Lambda container image)
+- **[Python](https://www.python.org/downloads/)** >= 3.8 with `pip`
 
-> The example provisions its own minimal VPC (single AZ, 1 public + 1 private subnet, 1 NAT Gateway, 1 Internet Gateway) — no existing networking is required.
+### Required AWS Permissions
+
+The IAM identity running `terraform apply` needs at minimum:
+
+```
+lambda:CreateFunction, lambda:UpdateFunctionConfiguration, lambda:PublishVersion, lambda:CreateAlias, lambda:AddPermission
+ecr:CreateRepository, ecr:GetAuthorizationToken, ecr:BatchCheckLayerAvailability, ecr:PutImage, ecr:InitiateLayerUpload
+s3:CreateBucket, s3:PutBucketVersioning, s3:PutEncryptionConfiguration, s3:PutBucketNotification
+ec2:CreateVpc, ec2:CreateSubnet, ec2:CreateSecurityGroup, ec2:CreateVpcEndpoint, ec2:CreateInternetGateway, ec2:CreateRouteTable
+iam:CreateRole, iam:AttachRolePolicy, iam:PutRolePolicy   ← only if create_iam_roles = true (default)
+```
+
+> **Corporate/managed accounts:** If your account restricts `iam:CreateRole` or `s3:PutPublicAccessBlock`, see the [Restricted Permissions](#restricted-permissions) section below.
+
+> The example provisions its own minimal VPC (single AZ, 1 public + 1 private subnet, 1 Internet Gateway, free S3 Gateway endpoint) — no existing networking is required.
 
 ---
 
@@ -97,6 +111,12 @@ resnet50-int8-classification/
 
 ## How to Run
 
+> [!IMPORTANT]
+> All commands below must be run from the **`examples/resnet50-int8-classification/`** directory. If you have just cloned the repository, run:
+> ```bash
+> cd examples/resnet50-int8-classification
+> ```
+
 ### Step 1: Install Python Dependencies
 
 ```bash
@@ -109,7 +129,9 @@ pip install boto3
 python download_images.py
 ```
 
-This downloads 500 JPEG images (640×480) into `images/`.
+This downloads 500 JPEG images (640×480) into `examples/resnet50-int8-classification/images/`.
+
+> **Note:** The script may print `Failed to download N images` for a small number of IDs — this is expected. As long as the `images/` directory contains 500 files the benchmark will run correctly.
 
 ### Step 3: Configure Terraform Variables
 
@@ -132,7 +154,7 @@ EOF
 ```
 
 > [!NOTE]
-> This example provisions its own VPC (single AZ, 1 public + 1 private subnet, 1 NAT Gateway). Your local machine does not need direct network access to the subnets — the benchmark script communicates entirely via AWS APIs (S3, Lambda) using your configured AWS credentials.
+> This example provisions its own VPC (single AZ, 1 public + 1 private subnet, 1 Internet Gateway, free S3 Gateway endpoint — no NAT Gateway). Your local machine does not need direct network access to the subnets — the benchmark script communicates entirely via AWS APIs (S3, Lambda) using your configured AWS credentials.
 
 <details>
 <summary><strong>Variable Reference</strong></summary>
@@ -179,7 +201,7 @@ terraform apply
 
 This will:
 
-1. Create a minimal **VPC** (single AZ, 1 public + 1 private subnet, 1 NAT Gateway, 1 Internet Gateway)
+1. Create a minimal **VPC** (single AZ, 1 public + 1 private subnet, 1 Internet Gateway, free S3 Gateway endpoint)
 2. Create an **ECR repository** and build/push the Docker image (ResNet-50 v1.5 INT8 + OpenVINO Runtime)
 3. Deploy the **Managed Instance Lambda** (Intel Xeon 7i via capacity provider) using the root module
 4. Deploy a **Standard Serverless Lambda** as a baseline comparison
@@ -225,7 +247,7 @@ python benchmark.py \
 | `--timeout` | `120` | Seconds to wait per result before timeout |
 | `--live-pricing` | **on** | Queries AWS Pricing API for current rates |
 | `--no-live-pricing` | — | Use hardcoded default rates |
-| `--instance-type` | `c7i.xlarge` | EC2 instance type for cost lookup |
+| `--instance-type` | `m7i.xlarge` | EC2 instance type for cost lookup |
 
 </details>
 
@@ -319,14 +341,67 @@ terraform destroy
 
 ---
 
+## Making Changes After Deployment
+
+> [!IMPORTANT]
+> Due to how AWS Lambda handles container image versioning, **any change to `handler.py`, `requirements.txt`, the `Dockerfile`, or the Terraform infrastructure requires a full destroy and re-deploy**:
+>
+> ```bash
+> terraform destroy
+> terraform apply
+> ```
+>
+> **Why this is required:** When `terraform apply` publishes a new Lambda version, AWS assigns it a new version number (e.g. `$LATEST` → `2`). The capacity provider, S3 triggers, and Lambda alias all need to reference a specific version. Simply running `terraform apply` after a code change will rebuild and push the container image and update the Lambda function, but the alias and S3 bucket notification configuration may still point to the previous version. A full destroy-and-apply ensures all resources are created fresh and consistently wired together.
+>
+> Changes that **require** `terraform destroy` + `terraform apply`:
+> - Any edit to `app/handler.py` or `app/requirements.txt`
+> - Any change to the `Dockerfile`
+> - Adding or removing Terraform resources
+> - Changing instance type (`allowed_instance_types`), memory size, or capacity provider settings
+>
+> Changes that do **not** require destroy (safe to `terraform apply` directly):
+> - Updating tags
+> - Changing `inference_iterations`, `batch_size`, or `num_instances` (Lambda environment variables only)
+
+---
+
+## Restricted Permissions
+
+For corporate or managed AWS accounts where certain IAM and S3 APIs are restricted:
+
+### `iam:CreateRole` denied
+
+Set `create_iam_roles = false` in your `terraform.tfvars` and supply ARNs for three pre-existing roles that trust `lambda.amazonaws.com`:
+
+```hcl
+create_iam_roles           = false
+lambda_execution_role_arn  = "arn:aws:iam::123456789012:role/my-lambda-execution-role"
+capacity_provider_role_arn = "arn:aws:iam::123456789012:role/my-capacity-provider-role"
+standard_lambda_role_arn   = "arn:aws:iam::123456789012:role/my-standard-lambda-role"
+```
+
+The execution roles need: `AWSLambdaBasicExecutionRole`, `AWSLambdaVPCAccessExecutionRole`, `AmazonEC2FullAccess`, plus S3 read/write on the input and output buckets. The capacity provider role needs: `lambda:GetFunction`, `lambda:GetFunctionConfiguration`, `lambda:UpdateFunctionConfiguration`, and `AmazonEC2FullAccess`.
+
+### `s3:PutPublicAccessBlock` denied by SCP
+
+```hcl
+create_s3_public_access_block = false
+```
+
+This skips creating the `aws_s3_bucket_public_access_block` resources. Your SCP already enforces public access blocking, so no manual action is needed.
+
+---
+
 ## Troubleshooting
 
 | Issue | Solution |
 |---|---|
 | `ModuleNotFoundError: No module named 'boto3'` | `pip install boto3` |
 | Benchmark timeouts | Increase `--timeout` (e.g., 300). Use `--warmup` on first runs. |
-| Docker build fails | Ensure Docker is running and ECR login is configured. The OpenVINO model download during build requires internet access. |
+| Docker build fails (proxy error) | Set `http_proxy`/`https_proxy` environment variables before running `terraform apply`. The build script auto-detects and forwards proxy settings to Docker. |
+| Docker build fails (no internet) | Ensure the build machine has outbound internet access. The Dockerfile downloads the OpenVINO model during build. |
 | `Error: Image directory not found` | Run `python download_images.py` to populate `./images/`. |
 | S3 notification errors | Run `terraform apply` again — the standard Lambda version may still be provisioning. |
 | Lambda returns "unsupported_format" | Only `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tiff`, and `.webp` are supported. |
-| OpenVINO model download fails during Docker build | The Dockerfile uses Intel Open Model Zoo tools (`omz_downloader`). Ensure the build environment has internet access. |
+| `iam:CreateRole` 403 | See [Restricted Permissions](#restricted-permissions) above. |
+| `s3:PutPublicAccessBlock` 403 | See [Restricted Permissions](#restricted-permissions) above. |

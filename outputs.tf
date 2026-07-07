@@ -47,22 +47,22 @@ output "capacity_provider_name" {
 
 output "lambda_role_arn" {
   description = "ARN of the IAM role attached to the Lambda function."
-  value       = aws_iam_role.lambda.arn
+  value       = var.create_iam_roles ? aws_iam_role.lambda[0].arn : var.lambda_execution_role_arn
 }
 
 output "lambda_role_name" {
   description = "Name of the IAM role attached to the Lambda function."
-  value       = aws_iam_role.lambda.name
+  value       = var.create_iam_roles ? aws_iam_role.lambda[0].name : ""
 }
 
 output "capacity_provider_role_arn" {
   description = "ARN of the IAM role for the Lambda Capacity Provider operator."
-  value       = aws_iam_role.capacity_provider.arn
+  value       = var.create_iam_roles ? aws_iam_role.capacity_provider[0].arn : var.capacity_provider_role_arn
 }
 
 output "capacity_provider_role_name" {
   description = "Name of the IAM role for the Lambda Capacity Provider operator."
-  value       = aws_iam_role.capacity_provider.name
+  value       = var.create_iam_roles ? aws_iam_role.capacity_provider[0].name : ""
 }
 
 ################################################################################

@@ -165,6 +165,12 @@ variable "capacity_provider_scaling_mode" {
   }
 }
 
+variable "per_execution_environment_max_concurrency" {
+  description = "Maximum number of concurrent invocations per execution environment. Set to 1 for CPU-bound workloads (e.g. inference) to prevent concurrent processes from competing for vCPUs. Defaults to null (uses the Lambda service default of 16 for Python)."
+  type        = number
+  default     = null
+}
+
 variable "capacity_provider_scaling_policies" {
   description = "List of scaling policies for the Lambda Capacity Provider. Only applied when scaling_mode = 'Manual'. Each policy: { predefined_metric_type = string, target_value = number }. Valid predefined_metric_type: 'LambdaCapacityProviderAverageCPUUtilization'."
   type = list(object({
@@ -239,4 +245,32 @@ variable "vpc_id" {
   description = "VPC ID required when create_s3_buckets = true, used to create the Lambda VPC endpoint for S3 trigger validation."
   type        = string
   default     = ""
+}
+
+################################################################################
+# IAM Configuration
+################################################################################
+
+variable "create_iam_roles" {
+  description = "Whether to create IAM roles for Lambda execution and the capacity provider operator. Set to false in corporate environments where iam:CreateRole and iam:AttachRolePolicy are denied; provide existing role ARNs via lambda_execution_role_arn and capacity_provider_role_arn instead."
+  type        = bool
+  default     = true
+}
+
+variable "lambda_execution_role_arn" {
+  description = "ARN of an existing IAM role to use as the Lambda execution role. Required when create_iam_roles = false. The role must trust lambda.amazonaws.com and have sufficient permissions (AWSLambdaBasicExecutionRole, AWSLambdaVPCAccessExecutionRole, AmazonEC2FullAccess, plus S3 read/write if create_s3_buckets = true)."
+  type        = string
+  default     = ""
+}
+
+variable "capacity_provider_role_arn" {
+  description = "ARN of an existing IAM role to use as the Lambda capacity provider operator role. Required when create_iam_roles = false. The role must trust lambda.amazonaws.com and have lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:UpdateFunctionConfiguration, and AmazonEC2FullAccess."
+  type        = string
+  default     = ""
+}
+
+variable "create_s3_public_access_block" {
+  description = "Whether to create aws_s3_bucket_public_access_block resources. Set to false in environments where an SCP already enforces public access blocking and explicitly denies the s3:PutPublicAccessBlock API call."
+  type        = bool
+  default     = true
 }

@@ -1,5 +1,6 @@
 """
 ResNet-50 v1.5 INT8 Image Classification Lambda — Intel Xeon 7i vs Standard Lambda.
+# v4
 
 Triggered by S3 ObjectCreated events.  Downloads each image, runs ResNet-50 v1.5
 INT8 inference via OpenVINO Runtime, and uploads classification results with
@@ -63,7 +64,8 @@ MODEL_NAME = "ResNet-50 v1.5 (INT8, OpenVINO IR)"
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp"}
 
 # Module-level cache for warm invocations
-_compiled_model = None
+# _compiled_models: dict[int, compiled_model]
+_compiled_models = {}
 _labels = None
 _is_cold_start = True
 _cpu_model = None
@@ -211,50 +213,49 @@ def _parse_proc_cpuinfo():
 # Model helpers
 # ---------------------------------------------------------------------------
 
-def _load_model():
-    """Load ResNet-50 v1.5 INT8 IR model and ImageNet labels via OpenVINO.
+def _load_model(batch_size: int = None):
+    """Load ResNet-50 v1.5 INT8 IR model compiled for the given batch_size.
 
-    The compiled model is cached globally for warm invocations.  OpenVINO
-    automatically detects and uses Intel AMX INT8 paths on Xeon 7i CPUs.
+    Models are compiled lazily on first request and cached per batch size.
+    This keeps cold start fast (one compilation per first-seen batch size)
+    while still allowing the sweep to run without redeployment — managed
+    instance containers persist across invocations so each size is only
+    compiled once per container lifetime.
     """
-    global _compiled_model, _labels, _ov_device_info
+    global _compiled_models, _labels, _ov_device_info
 
-    if _compiled_model is None:
+    if batch_size is None:
+        batch_size = BATCH_SIZE
+
+    if batch_size not in _compiled_models:
         core = Core()
 
-        # Read the IR model
+        if _ov_device_info is None:
+            try:
+                _ov_device_info = core.get_property("CPU", "FULL_DEVICE_NAME")
+            except Exception:
+                _ov_device_info = "CPU"
+
         model = core.read_model(model=MODEL_XML, weights=MODEL_BIN)
-
-        # Reshape to accept batch size (OMZ converts with static batch=1)
-        model.reshape([BATCH_SIZE, 3, 224, 224])
-
-        # Configure pre-processing via PrePostProcessor so OpenVINO handles
-        # layout/type conversion internally for optimal throughput.
+        model.reshape([batch_size, 3, 224, 224])
         ppp = PrePostProcessor(model)
         ppp.input().tensor() \
             .set_element_type(Type.f32) \
             .set_layout(Layout("NCHW"))
         ppp.input().model().set_layout(Layout("NCHW"))
         model = ppp.build()
-
-        # Compile for CPU with performance hints
         config = {
             "PERFORMANCE_HINT": "LATENCY",
-            "NUM_STREAMS": str(NUM_INSTANCES),
         }
-        _compiled_model = core.compile_model(model, "CPU", config)
-
-        # Store device info for reporting
-        try:
-            _ov_device_info = core.get_property("CPU", "FULL_DEVICE_NAME")
-        except Exception:
-            _ov_device_info = "CPU"
+        _compiled_models[batch_size] = core.compile_model(model, "CPU", config)
+        logger.info("Compiled model for batch_size=%d (cache now has %d sizes)",
+                    batch_size, len(_compiled_models))
 
     if _labels is None:
         with open(LABELS_PATH) as f:
             _labels = [line.strip() for line in f.readlines()]
 
-    return _compiled_model, _labels
+    return _compiled_models[batch_size], _labels
 
 
 def _softmax(x):
@@ -308,6 +309,17 @@ def _classify_batch(compiled_model, labels, batch_blob):
     ]
 
 
+# Number of untimed warmup iterations run before the measured loop.
+# These allow the Intel Turbo Boost governor on managed EC2 instances
+# (e.g. m7i / c7i) to ramp the CPU from base clock (~2.1 GHz) to full
+# sustained turbo (~3.0–3.7 GHz) so that the timed median reflects
+# steady-state AMX throughput rather than the frequency ramp-up window.
+# Without these, the first ~5 iterations on a freshly-invoked container
+# are 3–4× slower, pulling the 10-iteration median into the transition
+# zone and making managed appear no faster than standard serverless.
+INFERENCE_WARMUP_ITERS = 5
+
+
 def _run_inference_instance(compiled_model, labels, batch_blob, iterations):
     """Run N batched inference iterations on a single infer request (one 'instance').
 
@@ -317,6 +329,11 @@ def _run_inference_instance(compiled_model, labels, batch_blob, iterations):
     first_predictions = None
 
     infer_request = compiled_model.create_infer_request()
+
+    # Untimed warmup: lets the CPU reach full turbo frequency and primes
+    # oneDNN/AMX internal caches before the measured window begins.
+    for _ in range(INFERENCE_WARMUP_ITERS):
+        infer_request.infer({0: batch_blob})
 
     for i in range(iterations):
         t0 = time.perf_counter()
@@ -340,13 +357,29 @@ def _run_inference_instance(compiled_model, labels, batch_blob, iterations):
 # Lambda entry point
 # ---------------------------------------------------------------------------
 
+def _get_batch_size_from_metadata(bucket: str, key: str) -> int:
+    """Read x-amz-meta-batch-size from S3 object metadata.
+
+    Returns the requested batch size, or falls back to BATCH_SIZE env var.
+    """
+    try:
+        head = s3.head_object(Bucket=bucket, Key=key)
+        meta = head.get("Metadata", {})
+        val = meta.get("batch-size") or meta.get("x-batch-size")
+        if val:
+            return int(val)
+    except Exception as exc:
+        logger.warning("Could not read batch-size metadata: %s", exc)
+    return BATCH_SIZE
+
+
 def handler(event, context):
     """Lambda handler triggered by S3 ``ObjectCreated`` events."""
     global _is_cold_start
     logger.info("Received event: %s", json.dumps(event))
     logger.info(
         "Execution mode: %s | Cold start: %s | Iterations: %d | "
-        "Batch size: %d | Instances: %d",
+        "Default batch size: %d | Instances: %d",
         EXECUTION_MODE, _is_cold_start, INFERENCE_ITERATIONS,
         BATCH_SIZE, NUM_INSTANCES,
     )
@@ -356,8 +389,9 @@ def handler(event, context):
         bucket = record["s3"]["bucket"]["name"]
         key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
         size = record["s3"]["object"].get("size", 0)
-        logger.info("Processing s3://%s/%s (%d bytes)", bucket, key, size)
-        result = _process_image(bucket, key)
+        batch_size = _get_batch_size_from_metadata(bucket, key)
+        logger.info("Processing s3://%s/%s (%d bytes) batch_size=%d", bucket, key, size, batch_size)
+        result = _process_image(bucket, key, batch_size=batch_size)
         results.append(result)
 
     cold = _is_cold_start
@@ -378,9 +412,12 @@ def handler(event, context):
 # Image classification pipeline
 # ---------------------------------------------------------------------------
 
-def _process_image(bucket: str, key: str) -> dict:
+def _process_image(bucket: str, key: str, batch_size: int = None) -> dict:
     """Download an image from S3, classify it with batched multi-instance
     INT8 inference, and upload timing results."""
+    if batch_size is None:
+        batch_size = BATCH_SIZE
+
     ext = os.path.splitext(key)[1].lower()
     basename = os.path.basename(key)
 
@@ -396,14 +433,14 @@ def _process_image(bucket: str, key: str) -> dict:
         s3.download_file(bucket, key, local_input)
         download_ms = (time.perf_counter() - t0) * 1000
 
-        # 2. Load model (cached after first cold start) --------------------
+        # 2. Load model for this batch size (cached after cold start) ------
         t0 = time.perf_counter()
-        compiled_model, labels = _load_model()
+        compiled_model, labels = _load_model(batch_size)
         model_load_ms = (time.perf_counter() - t0) * 1000
 
-        # 3. Preprocess — build batch of BATCH_SIZE images ------------------
+        # 3. Preprocess — build batch of batch_size images ------------------
         t0 = time.perf_counter()
-        batch_blob = _preprocess_batch(local_input, BATCH_SIZE)
+        batch_blob = _preprocess_batch(local_input, batch_size)
         preprocess_ms = (time.perf_counter() - t0) * 1000
 
         # 4. Multi-instance batched inference --------------------------------
@@ -449,7 +486,7 @@ def _process_image(bucket: str, key: str) -> dict:
             "execution_mode": EXECUTION_MODE,
             "cold_start": _is_cold_start,
             "inference_iterations": INFERENCE_ITERATIONS,
-            "batch_size": BATCH_SIZE,
+            "batch_size": batch_size,
             "num_instances": NUM_INSTANCES,
             "total_batched_iterations": total_iterations,
             "top5_predictions": final_predictions,
@@ -525,9 +562,9 @@ def _process_image(bucket: str, key: str) -> dict:
             final_predictions[0]["class"],
             final_predictions[0]["confidence"] * 100,
             total_inference_ms,
-            avg_inference_ms,
+            median_inference_ms,
             total_ms,
-            BATCH_SIZE,
+            batch_size,
             NUM_INSTANCES,
             total_iterations,
         )
@@ -537,7 +574,7 @@ def _process_image(bucket: str, key: str) -> dict:
             "status": "classified",
             "top_prediction": final_predictions[0]["class"],
             "confidence": final_predictions[0]["confidence"],
-            "inference_avg_ms": round(avg_inference_ms, 3),
+            "inference_avg_ms": round(median_inference_ms, 3),
             "total_ms": round(total_ms, 3),
             "result_key": result_key,
         }

@@ -46,6 +46,11 @@ def download_image(image_id):
 def main():
     os.makedirs(IMAGES_DIR, exist_ok=True)
 
+    # Respect HTTP_PROXY / HTTPS_PROXY / NO_PROXY environment variables so
+    # this works behind corporate proxies without any extra configuration.
+    proxy_handler = urllib.request.ProxyHandler()
+    urllib.request.install_opener(urllib.request.build_opener(proxy_handler))
+
     # Some Picsum IDs may be missing, so use a much larger ID range than needed.
     candidate_ids = list(range(0, 2000))
 
