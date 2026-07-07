@@ -63,7 +63,7 @@ module "vpc" {
 
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = module.vpc.vpc_id
-  service_name      = "com.amazonaws.${data.aws_region.current.id}.s3"
+  service_name      = "com.amazonaws.${data.aws_region.current.region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = module.vpc.private_route_table_ids
 
@@ -130,7 +130,40 @@ resource "null_resource" "docker_build_push" {
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
-    command     = "set -e && aws ecr get-login-password --region ${data.aws_region.current.id} | docker login --username AWS --password-stdin ${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.id}.amazonaws.com && docker build --platform linux/amd64 --provenance=false -t ${aws_ecr_repository.this.repository_url}:${local.image_tag} ${path.module} && for i in 1 2 3 4 5; do docker push ${aws_ecr_repository.this.repository_url}:${local.image_tag} && break || echo 'Push attempt $i failed, retrying in 10s...' && sleep 10; done"
+    command     = <<-EOT
+      set -e
+
+      # ECR login
+      aws ecr get-login-password --region ${data.aws_region.current.region} \
+        | docker login --username AWS --password-stdin \
+            ${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.region}.amazonaws.com
+
+      # Proxy detection — prefer lowercase env vars, fall back to uppercase
+      HTTP_PROXY_VAL=$${http_proxy:-$${HTTP_PROXY:-}}
+      HTTPS_PROXY_VAL=$${https_proxy:-$${HTTPS_PROXY:-}}
+      NO_PROXY_VAL=$${no_proxy:-$${NO_PROXY:-127.0.0.1,localhost}}
+
+      PROXY_ARGS=""
+      if [ -n "$HTTP_PROXY_VAL" ] || [ -n "$HTTPS_PROXY_VAL" ]; then
+        echo "Proxy detected — configuring Docker build with proxy settings"
+        echo "  HTTP:  $HTTP_PROXY_VAL"
+        echo "  HTTPS: $HTTPS_PROXY_VAL"
+        echo "  No:    $NO_PROXY_VAL"
+        PROXY_ARGS="--build-arg http_proxy=$HTTP_PROXY_VAL --build-arg https_proxy=$HTTPS_PROXY_VAL --build-arg HTTP_PROXY=$HTTP_PROXY_VAL --build-arg HTTPS_PROXY=$HTTPS_PROXY_VAL --build-arg no_proxy=$NO_PROXY_VAL --build-arg NO_PROXY=$NO_PROXY_VAL"
+      else
+        echo "No proxy detected — using direct connection"
+      fi
+
+      echo "Building Docker image..."
+      docker build --platform linux/amd64 $PROXY_ARGS \
+        -t ${aws_ecr_repository.this.repository_url}:${local.image_tag} ${path.module}
+
+      echo "Pushing Docker image..."
+      for i in 1 2 3 4 5; do
+        docker push ${aws_ecr_repository.this.repository_url}:${local.image_tag} && break \
+          || echo "Push attempt $i failed, retrying in 10s..." && sleep 10
+      done
+    EOT
   }
 
   depends_on = [aws_ecr_repository.this]
@@ -159,7 +192,15 @@ module "intel_lambda_managed" {
   subnet_ids         = module.vpc.private_subnets
   security_group_ids = [aws_security_group.lambda.id]
 
-  allowed_instance_types = ["m7i.xlarge"]
+  allowed_instance_types                    = var.allowed_instance_types
+  capacity_provider_max_vcpu_count          = var.capacity_provider_max_vcpu_count
+  capacity_provider_scaling_mode            = var.capacity_provider_scaling_mode
+  per_execution_environment_max_concurrency = var.per_execution_environment_max_concurrency
+
+  create_iam_roles              = var.create_iam_roles
+  lambda_execution_role_arn     = var.lambda_execution_role_arn
+  capacity_provider_role_arn    = var.capacity_provider_role_arn
+  create_s3_public_access_block = var.create_s3_public_access_block
 
   lambda_timeout     = 300
   lambda_memory_size = 6144
@@ -176,6 +217,16 @@ module "intel_lambda_managed" {
     INFERENCE_ITERATIONS = tostring(var.inference_iterations)
     BATCH_SIZE           = tostring(var.batch_size)
     NUM_INSTANCES        = tostring(var.num_instances)
+    # Clear any corporate proxy settings so S3 traffic routes through the
+    # VPC Gateway Endpoint rather than an unreachable proxy address.
+    # Standard Lambda clears these too; omitting them on managed can add
+    # seconds of connection-timeout overhead to every S3 download/upload.
+    http_proxy  = ""
+    https_proxy = ""
+    HTTP_PROXY  = ""
+    HTTPS_PROXY = ""
+    no_proxy    = "*"
+    NO_PROXY    = "*"
   }
 
   tags = merge(var.tags, {
@@ -196,7 +247,8 @@ module "intel_lambda_managed" {
 # --- IAM Role ---
 
 resource "aws_iam_role" "standard_lambda" {
-  name = "${var.name}-standard-lambda-role"
+  count = var.create_iam_roles ? 1 : 0
+  name  = "${var.name}-standard-lambda-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -211,13 +263,15 @@ resource "aws_iam_role" "standard_lambda" {
 }
 
 resource "aws_iam_role_policy_attachment" "standard_basic" {
-  role       = aws_iam_role.standard_lambda.name
+  count      = var.create_iam_roles ? 1 : 0
+  role       = aws_iam_role.standard_lambda[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
 resource "aws_iam_role_policy" "standard_s3" {
-  name = "${var.name}-standard-s3-policy"
-  role = aws_iam_role.standard_lambda.id
+  count = var.create_iam_roles ? 1 : 0
+  name  = "${var.name}-standard-s3-policy"
+  role  = aws_iam_role.standard_lambda[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -249,7 +303,7 @@ resource "aws_iam_role_policy" "standard_s3" {
 resource "aws_lambda_function" "standard" {
   function_name = "${var.name}-standard"
   description   = "Standard serverless Lambda for ResNet-50 INT8 classification (comparison baseline)"
-  role          = aws_iam_role.standard_lambda.arn
+  role          = var.create_iam_roles ? aws_iam_role.standard_lambda[0].arn : var.standard_lambda_role_arn
   package_type  = "Image"
   image_uri     = "${aws_ecr_repository.this.repository_url}@${data.aws_ecr_image.this.image_digest}"
   timeout       = 300
@@ -265,6 +319,13 @@ resource "aws_lambda_function" "standard" {
       INFERENCE_ITERATIONS = tostring(var.inference_iterations)
       BATCH_SIZE           = tostring(var.batch_size)
       NUM_INSTANCES        = tostring(var.num_instances)
+      # Clear any corporate proxy settings baked into the image
+      http_proxy  = ""
+      https_proxy = ""
+      HTTP_PROXY  = ""
+      HTTPS_PROXY = ""
+      no_proxy    = "*"
+      NO_PROXY    = "*"
     }
   }
 
@@ -308,42 +369,52 @@ resource "aws_lambda_permission" "standard_allow_s3" {
 
 resource "null_resource" "combined_s3_notification" {
   triggers = {
-    bucket       = module.intel_lambda_managed.input_bucket_name
-    managed_arn  = module.intel_lambda_managed.lambda_alias_arn
-    standard_arn = aws_lambda_alias.standard_live.arn
+    bucket           = module.intel_lambda_managed.input_bucket_name
+    managed_arn      = module.intel_lambda_managed.lambda_alias_arn
+    standard_arn     = aws_lambda_alias.standard_live.arn
+    image_digest     = data.aws_ecr_image.this.image_digest
+    managed_version  = module.intel_lambda_managed.lambda_function_version
+    standard_version = aws_lambda_function.standard.version
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
     command     = <<-EOT
       set -e
-      REGION="${data.aws_region.current.id}"
+      REGION="${data.aws_region.current.region}"
       BUCKET="${module.intel_lambda_managed.input_bucket_name}"
       MANAGED_ARN="${module.intel_lambda_managed.lambda_alias_arn}"
       MANAGED_FUNC="${module.intel_lambda_managed.lambda_function_name}"
       MANAGED_ALIAS="live"
+      MANAGED_VER="${module.intel_lambda_managed.lambda_function_version}"
       STANDARD_FUNC="${aws_lambda_function.standard.function_name}"
       STANDARD_ALIAS="live"
       STANDARD_ARN="${aws_lambda_alias.standard_live.arn}"
+      STANDARD_VER="${aws_lambda_function.standard.version}"
 
+      # Waits for a specific version to become Active, retrying with a fresh
+      # publish if it lands in Failed state. Updates the alias once Active.
       wait_for_active() {
-        local FUNC="$1" ALIAS="$2" LABEL="$3"
-        echo "Waiting for $LABEL Lambda ($FUNC:$ALIAS) to become Active..."
+        local FUNC="$1" ALIAS="$2" LABEL="$3" CURRENT_VER="$4"
+        echo "Waiting for $LABEL Lambda ($FUNC:$CURRENT_VER) to become Active..."
         for i in $(seq 1 80); do
           STATE=$(aws lambda get-function --function-name "$FUNC" \
-                    --qualifier "$ALIAS" --region "$REGION" \
+                    --qualifier "$CURRENT_VER" --region "$REGION" \
                     --query Configuration.State --output text 2>&1)
-          echo "  [$LABEL] Check $i: State=$STATE"
-          if [ "$STATE" = "Active" ]; then echo "$LABEL Lambda is Active"; return 0; fi
-          if [ "$STATE" = "Failed" ]; then
-            echo "[$LABEL] Version failed, publishing new version..."
-            NEW_VER=$(aws lambda publish-version --function-name "$FUNC" \
-                        --region "$REGION" --query Version --output text 2>&1)
-            echo "[$LABEL] Published version $NEW_VER"
+          echo "  [$LABEL] Check $i: Version=$CURRENT_VER State=$STATE"
+          if [ "$STATE" = "Active" ]; then
+            echo "[$LABEL] Version $CURRENT_VER is Active — updating alias..."
             aws lambda update-alias --function-name "$FUNC" \
-              --name "$ALIAS" --function-version "$NEW_VER" \
+              --name "$ALIAS" --function-version "$CURRENT_VER" \
               --region "$REGION" > /dev/null 2>&1
-            echo "[$LABEL] Updated alias to version $NEW_VER"
+            echo "[$LABEL] Alias '$ALIAS' → version $CURRENT_VER"
+            return 0
+          fi
+          if [ "$STATE" = "Failed" ]; then
+            echo "[$LABEL] Version $CURRENT_VER failed — publishing new version..."
+            CURRENT_VER=$(aws lambda publish-version --function-name "$FUNC" \
+                            --region "$REGION" --query Version --output text 2>&1)
+            echo "[$LABEL] Published version $CURRENT_VER, retrying..."
           fi
           sleep 15
         done
@@ -352,8 +423,8 @@ resource "null_resource" "combined_s3_notification" {
       }
 
       # Wait for BOTH Lambdas — managed instances can take 10-15+ min
-      wait_for_active "$MANAGED_FUNC"  "$MANAGED_ALIAS"  "managed"
-      wait_for_active "$STANDARD_FUNC" "$STANDARD_ALIAS" "standard"
+      wait_for_active "$MANAGED_FUNC"  "$MANAGED_ALIAS"  "managed"  "$MANAGED_VER"
+      wait_for_active "$STANDARD_FUNC" "$STANDARD_ALIAS" "standard" "$STANDARD_VER"
 
       # Combined notification: managed/, standard/ prefixes → respective Lambdas
       CONFIG='{

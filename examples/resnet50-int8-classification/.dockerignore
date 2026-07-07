@@ -1,0 +1,14 @@
+.terraform
+.terraform.lock.hcl
+terraform.tfvars
+*.tfstate
+*.tfstate.backup
+terraform.tfplan
+__pycache__
+*.pyc
+*.pyo
+images/
+awscliv2.zip
+aws/
+benchmark_report*.html
+*.md

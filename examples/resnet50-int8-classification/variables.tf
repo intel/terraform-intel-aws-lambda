@@ -83,3 +83,61 @@ variable "num_instances" {
   type        = number
   default     = 4
 }
+
+variable "capacity_provider_max_vcpu_count" {
+  description = "Maximum vCPUs for the Lambda capacity provider. 3 × m7i.xlarge = 12 vCPUs."
+  type        = number
+  default     = 12
+}
+
+variable "per_execution_environment_max_concurrency" {
+  description = "Maximum concurrent invocations per execution environment. Set to 1 for CPU-bound inference to prevent vCPU contention from the multi-process concurrency model introduced at GA (Nov 30 2025)."
+  type        = number
+  default     = 1
+}
+
+variable "capacity_provider_scaling_mode" {
+  description = "Scaling mode for the Lambda capacity provider. 'Manual' keeps a fixed number of instances."
+  type        = string
+  default     = "Manual"
+}
+
+variable "allowed_instance_types" {
+  description = "EC2 instance types the Lambda capacity provider may use. Change to any Intel Xeon instance (e.g. m7i.2xlarge, c7i.xlarge)."
+  type        = list(string)
+  default     = ["m7i.xlarge"]
+}
+
+################################################################################
+# IAM Configuration
+################################################################################
+
+variable "create_iam_roles" {
+  description = "Whether to create IAM roles. Set to false in corporate environments where iam:CreateRole and iam:AttachRolePolicy are denied; provide existing role ARNs via the *_role_arn variables instead."
+  type        = bool
+  default     = true
+}
+
+variable "lambda_execution_role_arn" {
+  description = "ARN of an existing IAM execution role for the managed Lambda. Required when create_iam_roles = false."
+  type        = string
+  default     = ""
+}
+
+variable "capacity_provider_role_arn" {
+  description = "ARN of an existing IAM operator role for the managed Lambda capacity provider. Required when create_iam_roles = false."
+  type        = string
+  default     = ""
+}
+
+variable "standard_lambda_role_arn" {
+  description = "ARN of an existing IAM execution role for the standard serverless Lambda. Required when create_iam_roles = false."
+  type        = string
+  default     = ""
+}
+
+variable "create_s3_public_access_block" {
+  description = "Whether to create aws_s3_bucket_public_access_block resources. Set to false in environments where an SCP already enforces public access blocking and explicitly denies s3:PutPublicAccessBlock."
+  type        = bool
+  default     = true
+}

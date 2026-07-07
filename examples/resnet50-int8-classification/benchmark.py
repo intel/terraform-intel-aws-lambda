@@ -14,7 +14,7 @@ Usage:
     python benchmark.py \
         --input-bucket  <bucket-name> \
         --output-bucket <bucket-name> \
-        [--iterations 5] [--warmup] [--timeout 600]
+        [--iterations 3] [--warmup] [--timeout 600]
 """
 
 import argparse
@@ -44,7 +44,7 @@ DEFAULT_SERVERLESS_REQUEST_RATE   = 0.20 / 1_000_000  # $0.20 per 1M
 #   1) EC2 instance cost — standard on-demand pricing for the backing instance
 #   2) 15% management fee — AWS charges 15% of the EC2 cost
 #   3) Request charge — $0.20 per 1M requests (no per-duration GB-second fee)
-DEFAULT_MANAGED_HOURLY_RATE = 0.178  # EC2 c7i.xlarge on-demand us-east-1
+DEFAULT_MANAGED_HOURLY_RATE = 0.2016  # EC2 m7i.xlarge on-demand us-east-1
 MANAGED_INSTANCE_MGMT_FEE_PCT = 0.15  # 15% management fee on EC2 cost
 DEFAULT_MANAGED_INSTANCE_COUNT = 3   # Capacity provider keeps this many EC2
                                      # instances running (max_vcpu_count=12 /
@@ -52,7 +52,7 @@ DEFAULT_MANAGED_INSTANCE_COUNT = 3   # Capacity provider keeps this many EC2
 DEFAULT_MANAGED_REQUEST_RATE = 0.20 / 1_000_000  # $0.20 per 1M requests
 
 
-def fetch_live_pricing(region="us-east-1", instance_type="c7i.xlarge"):
+def fetch_live_pricing(region="us-east-1", instance_type="m7i.xlarge"):
     """Query the AWS Pricing API for current Lambda and EC2 rates.
 
     Returns a dict with keys matching estimate_costs() parameters.
@@ -170,14 +170,19 @@ def estimate_costs(managed_results, standard_results,
                    managed_hourly_rate=DEFAULT_MANAGED_HOURLY_RATE,
                    managed_request_rate=DEFAULT_MANAGED_REQUEST_RATE,
                    mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT,
-                   managed_instance_count=DEFAULT_MANAGED_INSTANCE_COUNT):
+                   managed_instance_count=DEFAULT_MANAGED_INSTANCE_COUNT,
+                   managed_wall_times=None):
     """Return a dict with cost estimates for both execution modes.
 
     Serverless cost  = sum(duration_sec * memory_gb) * gb_sec_rate + n * req_rate
     Managed cost     = EC2 instance cost + 15% management fee + request charge
-      instance_cost  = sum(duration_sec) * (hourly_rate / 3600) * instance_count
+      instance_cost  = wall_clock_sec * (hourly_rate / 3600) * instance_count
       mgmt_fee       = instance_cost * 0.15
       requests       = n * request_rate
+    wall_clock_sec is sum(managed_wall_times) — the actual elapsed time across
+    all iterations. Because invocations within a batch run in parallel, using
+    wall-clock time (rather than the sum of individual invocation durations)
+    avoids overcounting the instance cost by a factor of batch_size.
     The capacity provider keeps `managed_instance_count` EC2 instances running
     continuously, so the EC2 line item is multiplied by that count.
     """
@@ -195,9 +200,13 @@ def estimate_costs(managed_results, standard_results,
     s_requests = len(standard_results) * serverless_req_rate
     s_total = s_compute + s_requests
 
-    # Managed — EC2 instance (amortised, × N instances) + 15% mgmt fee + requests
-    m_total_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in managed_results)
-    m_instance_cost = m_total_sec * (managed_hourly_rate / 3600.0) * managed_instance_count
+    # Managed — EC2 instance (wall-clock, × N instances) + 15% mgmt fee + requests
+    # Use wall-clock time so parallel batch invocations aren't double-counted.
+    if managed_wall_times:
+        m_wall_sec = sum(managed_wall_times)
+    else:
+        m_wall_sec = sum(r["timing_ms"].get("total", 0) / 1000.0 for r in managed_results)
+    m_instance_cost = m_wall_sec * (managed_hourly_rate / 3600.0) * managed_instance_count
     m_mgmt_fee = m_instance_cost * mgmt_fee_pct
     m_requests = len(managed_results) * managed_request_rate
     m_total = m_instance_cost + m_mgmt_fee + m_requests
@@ -214,7 +223,7 @@ def estimate_costs(managed_results, standard_results,
         "managed_instance_cost": m_instance_cost,
         "managed_mgmt_fee": m_mgmt_fee,
         "managed_request_cost": m_requests,
-        "managed_compute_seconds": m_total_sec,
+        "managed_compute_seconds": m_wall_sec,
         "managed_instance_count": managed_instance_count,
         "managed_hourly_rate": managed_hourly_rate,
         "per_image_serverless": per_image_s,
@@ -270,15 +279,15 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
                               managed_req_rate=DEFAULT_MANAGED_REQUEST_RATE,
                               mgmt_fee_pct=MANAGED_INSTANCE_MGMT_FEE_PCT,
                               managed_instance_count=DEFAULT_MANAGED_INSTANCE_COUNT):
-    """Query pricing for c7i instance sizes and project per-image costs.
+    """Query pricing for m7i instance sizes and project per-image costs.
 
     Uses measured managed-instance timing as performance baseline.
     Actual performance on larger instances may differ.
     """
     instance_specs = [
-        ("c7i.xlarge", 4, 8),
-        ("c7i.2xlarge", 8, 16),
-        ("c7i.4xlarge", 16, 32),
+        ("m7i.xlarge",  4, 16),
+        ("m7i.2xlarge", 8, 32),
+        ("m7i.4xlarge", 16, 64),
     ]
     median_m_sec = statistics.median(
         [r["timing_ms"].get("total", 0) for r in managed_results]
@@ -364,11 +373,12 @@ def fetch_instance_comparison(managed_results, standard_results, region="us-east
 # Helpers
 # ---------------------------------------------------------------------------
 
-def upload_image(bucket, prefix, image_path, run_id):
+def upload_image(bucket, prefix, image_path, run_id, metadata=None):
     """Upload test image to S3 under the given prefix with a unique key."""
     ext = os.path.splitext(image_path)[1]
     key = f"{prefix}test_{run_id}{ext}"
-    s3.upload_file(image_path, bucket, key)
+    extra = {"Metadata": metadata} if metadata else {}
+    s3.upload_file(image_path, bucket, key, ExtraArgs=extra if extra else None)
     return key
 
 
@@ -417,16 +427,17 @@ def collect_image_paths(args):
     return paths
 
 
-def upload_batch(bucket, prefix, image_paths, run_id, max_workers=16):
+def upload_batch(bucket, prefix, image_paths, run_id, max_workers=16, metadata=None):
     """Upload multiple images concurrently. Returns list of (image_basename, s3_key)."""
     uploaded = []
     failed = []
+    extra_args = {"Metadata": metadata} if metadata else {}
 
     def _upload(img_path):
         basename = os.path.splitext(os.path.basename(img_path))[0]
         ext = os.path.splitext(img_path)[1]
         key = f"{prefix}{basename}_{run_id}{ext}"
-        s3.upload_file(img_path, bucket, key)
+        s3.upload_file(img_path, bucket, key, ExtraArgs=extra_args if extra_args else None)
         return (basename, key)
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -466,8 +477,21 @@ def wait_for_results_batch(bucket, result_keys, timeout=600, max_workers=16):
 def run_benchmark(args):
     """Execute benchmark iterations and print comparison."""
     image_paths = collect_image_paths(args)
+    # --images-per-batch overrides the directory count without redeploying Lambda
+    if getattr(args, 'images_per_batch', None):
+        n = args.images_per_batch
+        if n <= len(image_paths):
+            image_paths = image_paths[:n]
+        else:
+            image_paths = [image_paths[i % len(image_paths)] for i in range(n)]
     batch_size = len(image_paths)
     is_batch = batch_size > 1
+
+    # Build S3 metadata so handler.py uses the requested inference batch size
+    upload_meta = (
+        {"batch-size": str(args.batch_size)}
+        if getattr(args, 'batch_size', None) else None
+    )
 
     if is_batch:
         print(f"Batch mode: {batch_size} images per iteration")
@@ -480,7 +504,7 @@ def run_benchmark(args):
         warmup_image = image_paths[0]  # single image for warmup
         for prefix, label in [("managed/", "Managed "), ("standard/", "Standard")]:
             mode = prefix.rstrip("/")
-            upload_image(args.input_bucket, prefix, warmup_image, f"warmup_{warmup_id}")
+            upload_image(args.input_bucket, prefix, warmup_image, f"warmup_{warmup_id}", metadata=upload_meta)
             result_key = f"results/{mode}/test_warmup_{warmup_id}_result.json"
             try:
                 wait_for_result(args.output_bucket, result_key, timeout=180)
@@ -501,8 +525,8 @@ def run_benchmark(args):
         # Upload to both prefixes (concurrently for batch)
         if is_batch:
             t0 = time.time()
-            managed_uploads = upload_batch(args.input_bucket, "managed/", image_paths, run_id)
-            standard_uploads = upload_batch(args.input_bucket, "standard/", image_paths, run_id)
+            managed_uploads = upload_batch(args.input_bucket, "managed/", image_paths, run_id, metadata=upload_meta)
+            standard_uploads = upload_batch(args.input_bucket, "standard/", image_paths, run_id, metadata=upload_meta)
             upload_time = time.time() - t0
             print(f"  Uploaded {batch_size * 2} images in {upload_time:.1f}s")
 
@@ -516,33 +540,44 @@ def run_benchmark(args):
                 for basename, _ in standard_uploads
             ]
 
-            # Collect results concurrently, track wall-clock time per function
-            for label, keys, store, wall_store in [
-                ("Managed ", managed_keys, managed_results, managed_wall_times),
-                ("Standard", standard_keys, standard_results, standard_wall_times),
-            ]:
-                t_start = time.time()
-                results, timed_out = wait_for_results_batch(
+            # Collect results for both modes concurrently so wall-clock timers
+            # run in parallel. Polling managed sequentially first would make
+            # standard's wall time reflect only S3 retrieval latency (results
+            # already written) rather than true end-to-end execution time.
+            def _collect(keys):
+                t = time.time()
+                res, tout = wait_for_results_batch(
                     args.output_bucket, keys, timeout=args.timeout
                 )
-                wall_s = time.time() - t_start
+                return res, tout, time.time() - t
+
+            with ThreadPoolExecutor(max_workers=2) as _pool:
+                _f_managed  = _pool.submit(_collect, managed_keys)
+                _f_standard = _pool.submit(_collect, standard_keys)
+                _m_res, _m_tout, _m_wall = _f_managed.result()
+                _s_res, _s_tout, _s_wall = _f_standard.result()
+
+            for label, res, tout, wall_s, store, wall_store in [
+                ("Managed ", _m_res, _m_tout, _m_wall, managed_results,  managed_wall_times),
+                ("Standard", _s_res, _s_tout, _s_wall, standard_results, standard_wall_times),
+            ]:
                 wall_store.append(wall_s)
-                store.extend(results)
-                if results:
-                    medians = [r["timing_ms"].get("inference_median_per_iteration", 0) for r in results]
-                    totals = [r["timing_ms"].get("total", 0) for r in results]
+                store.extend(res)
+                if res:
+                    medians = [r["timing_ms"].get("inference_median_per_iteration", 0) for r in res]
+                    totals = [r["timing_ms"].get("total", 0) for r in res]
                     print(
-                        f"  {label}: {len(results)}/{batch_size} ok  "
+                        f"  {label}: {len(res)}/{batch_size} ok  "
                         f"inference_median={statistics.median(medians):.1f}ms  "
                         f"total_median={statistics.median(totals):.1f}ms  "
                         f"wall={wall_s:.1f}s"
                     )
-                if timed_out:
-                    print(f"  {label}: {len(timed_out)} TIMEOUTS")
+                if tout:
+                    print(f"  {label}: {len(tout)} TIMEOUTS")
         else:
             # Single-image mode (original behaviour)
-            upload_image(args.input_bucket, "managed/", image_paths[0], run_id)
-            upload_image(args.input_bucket, "standard/", image_paths[0], run_id)
+            upload_image(args.input_bucket, "managed/", image_paths[0], run_id, metadata=upload_meta)
+            upload_image(args.input_bucket, "standard/", image_paths[0], run_id, metadata=upload_meta)
 
             managed_key = f"results/managed/test_{run_id}_result.json"
             standard_key = f"results/standard/test_{run_id}_result.json"
@@ -591,6 +626,7 @@ def run_benchmark(args):
         serverless_req_rate=req_rate,
         managed_hourly_rate=hourly_rate,
         managed_instance_count=args.managed_instance_count,
+        managed_wall_times=managed_wall_times,
     )
     cost["pricing_source"] = pricing_source
 
@@ -635,6 +671,7 @@ def run_benchmark(args):
         cost=cost,
         breakeven=breakeven,
         instance_comparison=instance_comparison,
+        instance_type=args.instance_type,
     )
 
 
@@ -757,7 +794,7 @@ def print_results(managed, standard, batch_size=1,
         print(f"  {'  Request charge':<35} ${cost['managed_request_cost']:>13.6f} {'—':>14}")
         print(f"  {'Cost per image':<35} ${cost['per_image_managed']:>13.8f} ${cost['per_image_serverless']:>13.8f}")
         print(f"  {'GB-seconds (serverless)':<35} {'—':>14} {cost['serverless_gb_seconds']:>14.2f}")
-        print(f"  {'Compute seconds (managed)':<35} {cost['managed_compute_seconds']:>14.2f} {'—':>14}")
+        print(f"  {'Wall-clock seconds (managed)':<35} {cost['managed_compute_seconds']:>14.2f} {'—':>14}")
         print(f"  {'-' * 35} {'-' * 14} {'-' * 14} {'-' * 10}")
         print(f"  Note: Managed cost = EC2 instance (amortised) + 15% management fee + request charge.")
         print(f"  Serverless cost = GB-second duration charge + request charge.")
@@ -801,7 +838,7 @@ def print_results(managed, standard, batch_size=1,
 # HTML Report
 # ---------------------------------------------------------------------------
 
-def _build_lscpu_html_table(m_lscpu, s_lscpu):
+def _build_lscpu_html_table(m_lscpu, s_lscpu, instance_type="m7i.xlarge"):
     """Build an HTML table comparing full lscpu output for managed vs standard."""
     if not m_lscpu and not s_lscpu:
         return '<p style="color:var(--muted);font-size:.85rem">No lscpu data available. Lambda serverless may not expose lscpu — check CloudWatch Logs (Monitoring tab) for reported details.</p>'
@@ -826,7 +863,7 @@ def _build_lscpu_html_table(m_lscpu, s_lscpu):
         rows += f'    <tr{highlight}><td>{label}</td><td>{mv}</td><td>{sv}</td></tr>\n'
 
     return f"""<table>
-  <thead><tr><th>lscpu Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <thead><tr><th>lscpu Property</th><th>Managed ({instance_type})</th><th>Standard Serverless</th></tr></thead>
   <tbody>
 {rows}  </tbody>
 </table>
@@ -834,10 +871,11 @@ def _build_lscpu_html_table(m_lscpu, s_lscpu):
 
 
 def generate_html_report(managed, standard, batch_size=1,
-                         iterations=5, managed_wall_times=None,
+                         iterations=3, managed_wall_times=None,
                          standard_wall_times=None,
                          report_path="benchmark_report.html", cost=None,
-                         breakeven=None, instance_comparison=None):
+                         breakeven=None, instance_comparison=None,
+                         instance_type="m7i.xlarge"):
     """Generate an HTML report with geo-mean normalized charts, Intel Clear
     font, dual-blue colour scheme, classification results, and platform
     configuration tables.  All values are dynamic — nothing is hardcoded."""
@@ -915,7 +953,7 @@ def generate_html_report(managed, standard, batch_size=1,
     m_tput  = round(1000 / m_e2e, 4) if m_e2e > 0 else 0
     s_tput  = round(1000 / s_e2e, 4) if s_e2e > 0 else 0
 
-    # vCPU counts — c7i.xlarge has 4 vCPUs; os.cpu_count() may report
+    # vCPU counts — m7i.xlarge has 4 vCPUs; os.cpu_count() may report
     # logical processors (including hyperthreads) so we cap to 4.
     m_vcpu = "4"
     s_vcpu = str(s_cpu_count) if s_cpu_count != "?" else s_lscpu.get("CPU(s)", "?")
@@ -980,9 +1018,7 @@ def generate_html_report(managed, standard, batch_size=1,
         )
 
     # --- breakeven curve data for JS ---
-    s3_table_rows = ""
-    # --- breakeven curve data for JS ---
-    be_hourly = breakeven["managed_fixed_hourly"] if breakeven else 0.2053
+    be_hourly = breakeven["managed_fixed_hourly"] if breakeven else round(DEFAULT_MANAGED_HOURLY_RATE * DEFAULT_MANAGED_INSTANCE_COUNT * (1 + MANAGED_INSTANCE_MGMT_FEE_PCT), 4)
     be_perimg = breakeven["serverless_per_image"] if breakeven else c_s_perimg
     be_imgs   = breakeven["breakeven_images_per_hour"] if breakeven else 314
 
@@ -1073,7 +1109,7 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="card">
     <h3>CPU (Managed)</h3>
     <div class="val" style="font-size:.95rem">{html.escape(str(m_cpu))}</div>
-    <div class="sub">c7i.xlarge &middot; {m_vcpu} vCPUs &middot; {m_mem_mb} MB &middot; {html.escape(str(m_arch))}</div>
+    <div class="sub">{html.escape(instance_type)} &middot; {m_vcpu} vCPUs &middot; {m_mem_mb} MB &middot; {html.escape(str(m_arch))}</div>
   </div>
 </div>
 
@@ -1161,7 +1197,7 @@ def generate_html_report(managed, standard, batch_size=1,
   <div class="chart-box">
     <h2>Cost per Image &#9660; Lower is better</h2>
     <div class="cw"><canvas id="s1_cost"></canvas></div>
-    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised &times; {cost.get("managed_instance_count", 1)} instances + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> {len(managed):,} managed images were processed using a total of <strong>{cost.get("managed_compute_seconds", 0):,.1f} seconds ({cost.get("managed_compute_seconds", 0)/3600:.2f} hours) of cumulative Lambda runtime</strong> (sum of per-invocation durations), with <strong>{cost.get("managed_instance_count", 1)} EC2 instances</strong> kept running by the capacity provider. {len(standard):,} standard images were processed using a total of <strong>{cost.get("serverless_gb_seconds", 0):,.1f} GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
+    <div class="desc">Estimated compute cost to process one image. Managed: EC2 amortised &times; {cost.get("managed_instance_count", 1)} instances + 15% fee + request charge. Serverless: GB-second duration + request charge. <strong>Measurement window:</strong> {len(managed):,} managed images were processed over <strong>{cost.get("managed_compute_seconds", 0):,.1f} seconds ({cost.get("managed_compute_seconds", 0)/3600:.2f} hours) of wall-clock time</strong>, with <strong>{cost.get("managed_instance_count", 1)} EC2 instances</strong> kept running by the capacity provider. {len(standard):,} standard images were processed using a total of <strong>{cost.get("serverless_gb_seconds", 0):,.1f} GB-seconds</strong> of serverless Lambda billed compute (sum of duration &times; allocated memory in GB). Per-image cost = total cost over this window &divide; image count.</div>
   </div>
 </div>
 <p class="note" style="margin-top:6px"><strong>Pricing disclaimer:</strong> All cost figures and pricing rates are reflective of the date of generation of this report ({html.escape(timestamp)}). AWS pricing may change over time; verify current rates at <a href="https://aws.amazon.com/lambda/pricing/" target="_blank">aws.amazon.com/lambda/pricing</a>.</p>
@@ -1237,7 +1273,7 @@ def generate_html_report(managed, standard, batch_size=1,
 
 <h3 class="sub-title">Hardware &amp; OS Configuration</h3>
 <table>
-  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <thead><tr><th>Property</th><th>Managed (Intel m7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
     <tr><td>CPU Model</td><td>{html.escape(str(m_cpu))}</td><td>{html.escape(str(s_cpu))}</td></tr>
     <tr><td>Architecture</td><td>{html.escape(str(m_arch))}</td><td>{html.escape(str(s_arch))}</td></tr>
@@ -1249,13 +1285,13 @@ def generate_html_report(managed, standard, batch_size=1,
 </table>
 
 <h3 class="sub-title">Full lscpu Details</h3>
-{_build_lscpu_html_table(m_lscpu, s_lscpu)}
+{_build_lscpu_html_table(m_lscpu, s_lscpu, instance_type=instance_type)}
 
 <h3 class="sub-title">VM &amp; Lambda Configuration</h3>
 <table>
-  <thead><tr><th>Property</th><th>Managed (Intel c7i)</th><th>Standard Serverless</th></tr></thead>
+  <thead><tr><th>Property</th><th>Managed (Intel m7i)</th><th>Standard Serverless</th></tr></thead>
   <tbody>
-    <tr><td>Instance Type</td><td>c7i.xlarge</td><td>&mdash; (serverless)</td></tr>
+    <tr><td>Instance Type</td><td>{html.escape(instance_type)}</td><td>&mdash; (serverless)</td></tr>
     <tr><td>Lambda Execution Mode</td><td>Managed (dedicated EC2)</td><td>Standard (on-demand)</td></tr>
     <tr><td>Container Image</td><td colspan="2" style="text-align:center">Custom Docker (ECR) &mdash; {html.escape(str(model))} {html.escape(str(precision))} via OpenVINO</td></tr>
     <tr><td>Model Format</td><td colspan="2" style="text-align:center">OpenVINO IR ({html.escape(str(precision))} quantized)</td></tr>
@@ -1443,8 +1479,8 @@ def main():
         help="Path to directory of images (default: ./images)",
     )
     parser.add_argument(
-        "--iterations", type=int, default=5,
-        help="Number of benchmark iterations (default: 5)",
+        "--iterations", type=int, default=3,
+        help="Number of benchmark iterations (default: 3)",
     )
     parser.add_argument(
         "--warmup", action="store_true",
@@ -1477,8 +1513,16 @@ def main():
         help="Disable live AWS Pricing API lookups and use hardcoded default rates instead",
     )
     parser.add_argument(
-        "--instance-type", default="c7i.xlarge",
-        help="EC2 instance type for managed-instance cost lookup (default: c7i.xlarge)",
+        "--instance-type", default="m7i.xlarge",
+        help="EC2 instance type for managed-instance cost lookup (default: m7i.xlarge)",
+    )
+    parser.add_argument(
+        "--images-per-batch", type=int, default=None,
+        help="Number of images to send per benchmark iteration. Overrides --image-dir count without redeploying Lambda.",
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=None,
+        help="OpenVINO inference batch size passed to Lambda via S3 metadata (overrides Lambda BATCH_SIZE env var).",
     )
     args = parser.parse_args()
 

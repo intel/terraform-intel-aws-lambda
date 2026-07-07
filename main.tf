@@ -33,7 +33,8 @@ data "archive_file" "lambda" {
 ################################################################################
 
 resource "aws_iam_role" "lambda" {
-  name = "${var.name}-lambda-execution-role"
+  count = var.create_iam_roles ? 1 : 0
+  name  = "${var.name}-lambda-execution-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -52,17 +53,20 @@ resource "aws_iam_role" "lambda" {
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_basic" {
-  role       = aws_iam_role.lambda.name
+  count      = var.create_iam_roles ? 1 : 0
+  role       = aws_iam_role.lambda[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_vpc" {
-  role       = aws_iam_role.lambda.name
+  count      = var.create_iam_roles ? 1 : 0
+  role       = aws_iam_role.lambda[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_ec2_full_access" {
-  role       = aws_iam_role.lambda.name
+  count      = var.create_iam_roles ? 1 : 0
+  role       = aws_iam_role.lambda[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2FullAccess"
 }
 
@@ -71,7 +75,8 @@ resource "aws_iam_role_policy_attachment" "lambda_ec2_full_access" {
 ################################################################################
 
 resource "aws_iam_role" "capacity_provider" {
-  name = "${var.name}-capacity-provider-role"
+  count = var.create_iam_roles ? 1 : 0
+  name  = "${var.name}-capacity-provider-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -90,8 +95,9 @@ resource "aws_iam_role" "capacity_provider" {
 }
 
 resource "aws_iam_role_policy" "capacity_provider" {
-  name = "${var.name}-capacity-provider-policy"
-  role = aws_iam_role.capacity_provider.id
+  count = var.create_iam_roles ? 1 : 0
+  name  = "${var.name}-capacity-provider-policy"
+  role  = aws_iam_role.capacity_provider[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -103,14 +109,15 @@ resource "aws_iam_role_policy" "capacity_provider" {
           "lambda:GetFunctionConfiguration",
           "lambda:UpdateFunctionConfiguration",
         ]
-        Resource = "arn:aws:lambda:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:function:*"
+        Resource = "arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:*"
       },
     ]
   })
 }
 
 resource "aws_iam_role_policy_attachment" "capacity_provider_ec2_full_access" {
-  role       = aws_iam_role.capacity_provider.name
+  count      = var.create_iam_roles ? 1 : 0
+  role       = aws_iam_role.capacity_provider[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2FullAccess"
 }
 
@@ -121,7 +128,7 @@ resource "aws_iam_role_policy_attachment" "capacity_provider_ec2_full_access" {
 resource "aws_lambda_function" "this" {
   function_name = local.lambda_function_name
   description   = var.lambda_description
-  role          = aws_iam_role.lambda.arn
+  role          = var.create_iam_roles ? aws_iam_role.lambda[0].arn : var.lambda_execution_role_arn
   package_type  = var.package_type
   timeout       = var.lambda_timeout
   memory_size   = var.lambda_memory_size
@@ -146,7 +153,8 @@ resource "aws_lambda_function" "this" {
 
   capacity_provider_config {
     lambda_managed_instances_capacity_provider_config {
-      capacity_provider_arn = aws_lambda_capacity_provider.this.arn
+      capacity_provider_arn                     = aws_lambda_capacity_provider.this.arn
+      per_execution_environment_max_concurrency = var.per_execution_environment_max_concurrency
     }
   }
 
@@ -160,8 +168,8 @@ resource "aws_lambda_function" "this" {
   tags = var.tags
 
   timeouts {
-    create = "20m"
-    update = "20m"
+    create = "60m"
+    update = "60m"
   }
 }
 
@@ -178,7 +186,7 @@ resource "aws_lambda_capacity_provider" "this" {
   }
 
   permissions_config {
-    capacity_provider_operator_role_arn = aws_iam_role.capacity_provider.arn
+    capacity_provider_operator_role_arn = var.create_iam_roles ? aws_iam_role.capacity_provider[0].arn : var.capacity_provider_role_arn
   }
 
   instance_requirements {
@@ -201,7 +209,7 @@ resource "aws_lambda_capacity_provider" "this" {
 
 resource "aws_s3_bucket" "input" {
   count         = var.create_s3_buckets ? 1 : 0
-  bucket        = var.input_bucket_name != "" ? var.input_bucket_name : "${var.name}-input"
+  bucket        = var.input_bucket_name != "" ? var.input_bucket_name : "${var.name}-input-${data.aws_caller_identity.current.account_id}"
   force_destroy = var.s3_force_destroy
   tags          = merge(var.tags, { Role = "media-input" })
 }
@@ -221,7 +229,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "input" {
 }
 
 resource "aws_s3_bucket_public_access_block" "input" {
-  count                   = var.create_s3_buckets ? 1 : 0
+  count                   = var.create_s3_buckets && var.create_s3_public_access_block ? 1 : 0
   bucket                  = aws_s3_bucket.input[0].id
   block_public_acls       = true
   block_public_policy     = true
@@ -235,7 +243,7 @@ resource "aws_s3_bucket_public_access_block" "input" {
 
 resource "aws_s3_bucket" "output" {
   count         = var.create_s3_buckets ? 1 : 0
-  bucket        = var.output_bucket_name != "" ? var.output_bucket_name : "${var.name}-output"
+  bucket        = var.output_bucket_name != "" ? var.output_bucket_name : "${var.name}-output-${data.aws_caller_identity.current.account_id}"
   force_destroy = var.s3_force_destroy
   tags          = merge(var.tags, { Role = "media-output" })
 }
@@ -255,7 +263,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "output" {
 }
 
 resource "aws_s3_bucket_public_access_block" "output" {
-  count                   = var.create_s3_buckets ? 1 : 0
+  count                   = var.create_s3_buckets && var.create_s3_public_access_block ? 1 : 0
   bucket                  = aws_s3_bucket.output[0].id
   block_public_acls       = true
   block_public_policy     = true
@@ -272,6 +280,10 @@ resource "aws_lambda_alias" "live" {
   name             = "live"
   function_name    = aws_lambda_function.this.function_name
   function_version = aws_lambda_function.this.version
+
+  lifecycle {
+    ignore_changes = [function_version]
+  }
 }
 
 ################################################################################
@@ -295,7 +307,7 @@ resource "aws_lambda_permission" "allow_s3" {
 resource "aws_vpc_endpoint" "lambda" {
   count               = var.create_s3_buckets ? 1 : 0
   vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${data.aws_region.current.id}.lambda"
+  service_name        = "com.amazonaws.${data.aws_region.current.region}.lambda"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = var.subnet_ids
   security_group_ids  = var.security_group_ids
@@ -340,9 +352,9 @@ resource "aws_s3_bucket_notification" "input_trigger" {
 ################################################################################
 
 resource "aws_iam_role_policy" "lambda_s3" {
-  count = var.create_s3_buckets ? 1 : 0
+  count = var.create_s3_buckets && var.create_iam_roles ? 1 : 0
   name  = "${var.name}-s3-media-policy"
-  role  = aws_iam_role.lambda.id
+  role  = aws_iam_role.lambda[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"

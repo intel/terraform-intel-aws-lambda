@@ -52,11 +52,16 @@ module "intel_lambda" {
   create_s3_buckets  = true
   input_bucket_name  = var.input_bucket_name
   output_bucket_name = var.output_bucket_name
-  vpc_id = var.vpc_id
+  vpc_id             = var.vpc_id
   s3_trigger_suffix  = ".txt"
 
   lambda_timeout     = 300
   lambda_memory_size = 4096
+
+  create_iam_roles              = var.create_iam_roles
+  lambda_execution_role_arn     = var.lambda_execution_role_arn
+  capacity_provider_role_arn    = var.capacity_provider_role_arn
+  create_s3_public_access_block = var.create_s3_public_access_block
 
   tags = {
     Owner       = var.owner_email
