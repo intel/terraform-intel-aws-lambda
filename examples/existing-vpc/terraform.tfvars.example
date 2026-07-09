@@ -18,3 +18,7 @@ subnet_ids = [
 # Optional: Replace with existing security group IDs
 # If left empty, the example will create a new security group
 security_group_ids = ["sg-0ca57e23e6538defc"]
+
+# S3 bucket names for file-processing pipeline
+input_bucket_name  = "my-lambda-input"
+output_bucket_name = "my-lambda-output"

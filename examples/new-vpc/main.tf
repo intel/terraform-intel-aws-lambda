@@ -26,14 +26,30 @@ module "vpc" {
   private_subnets = [for k, v in local.azs : cidrsubnet(var.vpc_cidr, 8, k)]
   public_subnets  = [for k, v in local.azs : cidrsubnet(var.vpc_cidr, 8, k + 4)]
 
-  enable_nat_gateway = true
-  single_nat_gateway = true
+  # NAT Gateway disabled by default — costs ~$32/month per AZ.
+  # Enable if your Lambda function needs outbound internet access beyond S3.
+  enable_nat_gateway = false
 
   tags = {
     Example     = "new-vpc"
     Terraform   = "true"
     Environment = "dev"
   }
+}
+
+################################################################################
+# S3 Gateway VPC Endpoint (free) — allows Lambda in private subnets to reach S3
+################################################################################
+
+data "aws_region" "current" {}
+
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = module.vpc.vpc_id
+  service_name      = "com.amazonaws.${data.aws_region.current.name}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = module.vpc.private_route_table_ids
+
+  tags = { Name = "${var.name}-s3-endpoint" }
 }
 
 ################################################################################
@@ -74,6 +90,11 @@ module "intel_lambda" {
   # Intel 7i instance types only (default from module)
   # You can override with a subset if needed:
   # allowed_instance_types = ["m7i.xlarge", "c7i.xlarge", "r7i.xlarge"]
+
+  create_iam_roles              = var.create_iam_roles
+  lambda_execution_role_arn     = var.lambda_execution_role_arn
+  capacity_provider_role_arn    = var.capacity_provider_role_arn
+  create_s3_public_access_block = var.create_s3_public_access_block
 
   tags = {
     Example     = "new-vpc"
