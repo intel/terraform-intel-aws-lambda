@@ -257,7 +257,11 @@ python benchmark.py \
 
 ---
 
-## Interpreting the Results
+## Interpreting the Results with Formatted HTML Report
+
+A `benchmark_report.html` file is generated in the current directory. Open it in a browser to view a formatted report.
+
+## Example CLI Output Results
 
 The benchmark prints a comparison table:
 
