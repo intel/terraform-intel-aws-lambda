@@ -117,10 +117,15 @@ resnet50-int8-classification/
 > cd examples/resnet50-int8-classification
 > ```
 
-### Step 1: Install Python Dependencies
+### Step 1: Install Python Dependencies, Clone Repo and Change Directory
 
 ```bash
 pip install boto3
+```
+
+```bash
+git clone https://github.com/intel/terraform-intel-aws-lambda.git
+cd terraform-intel-aws-lambda/examples/resnet50-int8-classification
 ```
 
 ### Step 2: Download Test Images
@@ -140,7 +145,7 @@ cat > terraform.tfvars <<'EOF'
 owner_email = "your.email@domain.com"  # REQUIRED: used for resource tagging
 
 region = "us-east-1"
-name   = "intel-lambda-resnet50"
+name   = "intel-lambda-resnet50-demo"
 
 # Optional: override the VPC CIDR (default 10.0.0.0/16)
 # vpc_cidr = "10.0.0.0/16"
@@ -149,7 +154,6 @@ name   = "intel-lambda-resnet50"
 batch_size    = 4   # Images per forward pass (BS4 INT8)
 num_instances = 4   # Concurrent inference threads
 
-# inference_iterations = 10
 EOF
 ```
 
@@ -163,7 +167,7 @@ EOF
 |---|---|---|---|
 | `owner_email` | Yes | — | Email for resource tagging |
 | `region` | No | `us-east-1` | AWS region |
-| `name` | No | `intel-lambda-resnet50` | Name prefix for all resources |
+| `name` | No | `intel-lambda-resnet50-demo` | Name prefix for all resources |
 | `vpc_cidr` | No | `10.0.0.0/16` | CIDR block for the VPC created by this example |
 | `input_bucket_name` | No | `""` (auto) | Custom S3 input bucket name |
 | `output_bucket_name` | No | `""` (auto) | Custom S3 output bucket name |
@@ -242,7 +246,7 @@ python benchmark.py \
 | `--output-bucket` | *(required)* | S3 output bucket name |
 | `--image-dir` | `./images` | Directory of images for batch mode |
 | `--image-path` | — | Single image (overrides `--image-dir`) |
-| `--iterations` | `5` | Number of benchmark iterations |
+| `--iterations` | `3` | Number of benchmark iterations |
 | `--warmup` | off | Run warmup invocations before timing |
 | `--timeout` | `120` | Seconds to wait per result before timeout |
 | `--live-pricing` | **on** | Queries AWS Pricing API for current rates |
