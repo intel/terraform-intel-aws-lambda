@@ -42,6 +42,15 @@ examples/resnet50-int8-classification/aws/
 # Module build artifacts
 .build/
 
+# Large media (videos) — never commit; download or generate locally as needed
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+examples/vision-transformer-int8-classification/videos/
+examples/video-super-resolution/videos/
+
 # OS
 .DS_Store
 Thumbs.db
