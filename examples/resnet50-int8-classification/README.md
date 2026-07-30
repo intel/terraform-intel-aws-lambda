@@ -8,7 +8,7 @@ Deploy and benchmark **ResNet-50 v1.5 INT8** image classification powered by **I
 
 ## AWS Lambda Managed Instances with Intel 7i
 
-AWS Lambda empowers you to focus solely on your code, while it handles all infrastructure management, enabling faster development, improved performance, enhanced security, and cost efficiency. **AWS Lambda launched in 2014**, and in **late 2024** AWS introduced **Lambda Managed Instances** to extend that same serverless model with dedicated, predictable EC2-backed compute.
+AWS Lambda empowers you to focus solely on your code, while it handles all infrastructure management, enabling faster development, improved performance, enhanced security, and cost efficiency. **AWS Lambda launched in 2014**, and in **late 2025** AWS introduced **Lambda Managed Instances** to extend that same serverless model with dedicated, predictable EC2-backed compute.
 
 This example showcases how Lambda Managed Instances and **Intel Xeon 7i** are being positioned for AI acceleration and production workloads beyond AI. Running deep learning inference in production at scale demands both **low latency** and **cost efficiency**. Standard serverless Lambda provides instant scaling but runs on shared, general-purpose infrastructure with no guarantees on the underlying CPU. For compute-intensive workloads like image classification, this leaves significant performance on the table.
 
